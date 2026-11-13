@@ -1,0 +1,111 @@
+services:
+  store:
+    build: ./store-service
+    container_name: store-service
+    environment:
+      PROFILE_ACTIVE: ${PROFILE_ACTIVE}
+      DOMAIN: ${DOMAIN}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      STORE_HOST: ${STORE_HOST}
+      STORE_DB: ${STORE_DB}
+      STORE_USER: ${STORE_USER}
+      STORE_PASSWORD: ${STORE_PASSWORD}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+    ports: # (OPTIONAL)
+      - "127.0.0.1:8080:8080" # HOST:CONTAINER
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - local-network
+
+  payment:
+    build: ./payment-service
+    container_name: payment-service
+    environment:
+      PROFILE_ACTIVE: ${PROFILE_ACTIVE}
+      DOMAIN: ${DOMAIN}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      PAYMENT_HOST: ${PAYMENT_HOST}
+      PAYMENT_DB: ${PAYMENT_DB}
+      PAYMENT_USER: ${PAYMENT_USER}
+      PAYMENT_PASSWORD: ${PAYMENT_PASSWORD}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+    ports: # (OPTIONAL)
+      - "127.0.0.1:8081:8080" # HOST:CONTAINER
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - local-network
+
+  notification:
+    build: ./notification-service
+    container_name: notification-service
+    environment:
+      PROFILE_ACTIVE: ${PROFILE_ACTIVE}
+      DOMAIN: ${DOMAIN}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+    ports: # (OPTIONAL)
+      - "127.0.0.1:8082:8080" # HOST:CONTAINER
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - local-network
+
+  postgres:
+    image: postgres:17
+    container_name: so-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      STORE_DB: ${STORE_DB}
+      STORE_USER: ${STORE_USER}
+      STORE_PASSWORD: ${STORE_PASSWORD}
+      PAYMENT_DB: ${PAYMENT_DB}
+      PAYMENT_USER: ${PAYMENT_USER}
+      PAYMENT_PASSWORD: ${PAYMENT_PASSWORD}
+    ports: # (OPTIONAL)
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro # Só roda na primeira vez. Se precisar recriar o banco: docker compose down -v
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - local-network
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: so-rabbitmq
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports: # (OPTIONAL)
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672" # PAINEL
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - local-network
+
+networks:
+  local-network:
+    driver: bridge
+
+volumes:
+  pgdata:

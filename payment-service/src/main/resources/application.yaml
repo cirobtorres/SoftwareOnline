@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: payment-service
+  profiles:
+    active: ${PROFILE_ACTIVE:production}
+  docker:
+    compose:
+      enabled: false
+  config:
+    import: optional:file:../.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${PAYMENT_HOST}:${POSTGRES_PORT:5432}/${PAYMENT_DB}${PAYMENT_PARAMS:}
+    username: ${PAYMENT_USER}
+    password: ${PAYMENT_PASSWORD}
+  rabbitmq:
+    addresses: ${RABBITMQ_URL}
+
+store-service:
+  cors:
+    allowed-origins:
+      - ${DOMAIN}
+
+--- # Dev
+spring:
+  config:
+    activate:
+      on-profile: development

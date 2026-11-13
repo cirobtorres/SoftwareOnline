@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: notification-service
+  profiles:
+    active: ${PROFILE_ACTIVE:production}
+  docker:
+    compose:
+      enabled: false
+  config:
+    import: optional:file:../.env[.properties]
+  rabbitmq:
+    addresses: ${RABBITMQ_URL}
+
+store-service:
+  cors:
+    allowed-origins:
+      - ${DOMAIN}
+
+--- # Dev
+spring:
+  config:
+    activate:
+      on-profile: development
