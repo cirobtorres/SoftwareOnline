@@ -12,16 +12,49 @@ spring:
     url: jdbc:postgresql://${STORE_HOST}:${POSTGRES_PORT:5432}/${STORE_DB}${STORE_PARAMS:}
     username: ${STORE_USER}
     password: ${STORE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # Flyway (db/migration); Hibernate checks
+    show-sql: true
   rabbitmq:
     addresses: ${RABBITMQ_URL}
+  cloud:
+    function:
+      definition: paymentEvents
+    stream:
+      default-binder: rabbit
+      bindings:
+        # Evento "status do pagamento mudou", publicado pelo payment-service.
+        # O group "store" casa com o required-groups do payment: é o nome da fila deste serviço
+        paymentEvents-in-0:
+          destination: payment.events
+          group: store
+          content-type: application/json
+        # Evento "pedido pago/estornado", consumido pelo notification-service (e-mail ao cliente).
+        # required-groups cria a fila do notification de antemão, para nenhuma mensagem se perder
+        orderEvents-out-0:
+          destination: order.events
+          content-type: application/json
+          producer:
+            required-groups: notification
 
 store-service:
   cors:
     allowed-origins:
       - ${DOMAIN}
 
+integration:
+  # Em Docker o nome do serviço resolve (payment:8080); rodando no IntelliJ, use SERVER_PORT=8081 no payment
+  payment-url: ${PAYMENT_URL:http://localhost:8081}
+  # Chave compartilhada com o payment-service (gere com: openssl rand -hex 32)
+  internal-api-key: ${INTERNAL_API_KEY:}
+
 --- # Dev
 spring:
   config:
     activate:
       on-profile: development
+  flyway:
+    # Em dev também carrega produtos de exemplo (db/seed). Em produção só db/migration
+    locations: classpath:db/migration,classpath:db/seed

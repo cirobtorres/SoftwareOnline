@@ -1,12 +1,14 @@
 package br.com.softwareonline.store;
 
-import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import br.com.softwareonline.store.config.IntegrationProperties;
+import br.com.softwareonline.store.config.InternalApiKeyFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -25,22 +27,27 @@ public class StoreSecurityConfiguration {
     }
 
     @Bean
-    public SecurityFilterChain storeSecurityFilterChain(HttpSecurity httpSecurity) throws Exception {
+    public SecurityFilterChain storeSecurityFilterChain(
+            HttpSecurity httpSecurity,
+            IntegrationProperties integration
+    ) throws Exception {
         return httpSecurity
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                // Se um dia usar cookie para guardar o token, será preciso
-                // setAllowCredentials(true) e reativar a proteção CSRF
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s ->
                         s.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
+                // Calls between services (payment -> store) /internal/** authenticated via shared keys
+                .addFilterBefore(new InternalApiKeyFilter(integration.internalApiKey()), AuthorizationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(GET, "/api/products/**").permitAll()
+                        .requestMatchers("/api/carts", "/api/carts/**").permitAll()
                         .requestMatchers(POST, "/api/checkout").permitAll()
                         .requestMatchers(GET, "/api/orders/{publicToken}").permitAll()
                         .requestMatchers(POST, "/api/admin/auth/login").permitAll()
+                        .requestMatchers("/internal/**").hasRole("INTERNAL")
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().denyAll()

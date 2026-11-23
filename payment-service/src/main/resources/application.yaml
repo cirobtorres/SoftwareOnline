@@ -14,11 +14,39 @@ spring:
     password: ${PAYMENT_PASSWORD}
   rabbitmq:
     addresses: ${RABBITMQ_URL}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+  cloud:
+    stream:
+      default-binder: rabbit
+      bindings:
+        # Evento "status do pagamento mudou". required-groups cria as filas dos consumidores
+        # de antemão; sem isso, mensagens publicadas antes deles existirem se perdem
+        paymentEvents-out-0:
+          destination: payment.events
+          content-type: application/json
+          producer:
+            required-groups: store,notification
 
-store-service:
-  cors:
-    allowed-origins:
-      - ${DOMAIN}
+mercadopago:
+  access-token: ${MP_ACCESS_TOKEN:}
+  webhook-secret: ${MP_WEBHOOK_SECRET:}
+  # URL pública HTTPS deste serviço (em dev, a do ngrok/cloudflared). Vazio = sem webhook
+  public-url: ${MP_PUBLIC_URL:}
+  # TODO: páginas do front para onde o Mercado Pago devolve o cliente
+  back-urls:
+    success: ${DOMAIN}/checkout/sucesso
+    pending: ${DOMAIN}/checkout/pendente
+    failure: ${DOMAIN}/checkout/falha
+
+integration:
+  # Em Docker o nome do serviço resolve (store:8080); rodando no IntelliJ, o store fica em localhost:8080
+  store-url: ${STORE_URL:http://localhost:8080}
+  # Chave compartilhada com o store-service (gere com: openssl rand -hex 32)
+  internal-api-key: ${INTERNAL_API_KEY:}
 
 --- # Dev
 spring:

@@ -11,6 +11,8 @@ services:
       STORE_USER: ${STORE_USER}
       STORE_PASSWORD: ${STORE_PASSWORD}
       RABBITMQ_URL: ${RABBITMQ_URL}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      PAYMENT_URL: http://payment:8080 # porta DO CONTÊINER (a 8081 é só a porta publicada no host)
     ports: # (OPTIONAL)
       - "127.0.0.1:8080:8080" # HOST:CONTAINER
     depends_on:
@@ -32,7 +34,12 @@ services:
       PAYMENT_DB: ${PAYMENT_DB}
       PAYMENT_USER: ${PAYMENT_USER}
       PAYMENT_PASSWORD: ${PAYMENT_PASSWORD}
+      MP_PUBLIC_URL: ${MP_PUBLIC_URL}
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN}
+      MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET}
       RABBITMQ_URL: ${RABBITMQ_URL}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      STORE_URL: http://store:8080
     ports: # (OPTIONAL)
       - "127.0.0.1:8081:8080" # HOST:CONTAINER
     depends_on:
@@ -50,6 +57,10 @@ services:
       PROFILE_ACTIVE: ${PROFILE_ACTIVE}
       DOMAIN: ${DOMAIN}
       RABBITMQ_URL: ${RABBITMQ_URL}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      STORE_URL: http://store:8080
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      MAIL_FROM: ${MAIL_FROM}
     ports: # (OPTIONAL)
       - "127.0.0.1:8082:8080" # HOST:CONTAINER
     depends_on:
@@ -100,6 +111,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - local-network
+
+  # Tunnel
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://payment:8080
+    depends_on:
+      - payment
     networks:
       - local-network
 

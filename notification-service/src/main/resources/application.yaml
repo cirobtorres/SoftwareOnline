@@ -10,11 +10,43 @@ spring:
     import: optional:file:../.env[.properties]
   rabbitmq:
     addresses: ${RABBITMQ_URL}
+  cloud:
+    function:
+      definition: orderEvents
+    stream:
+      default-binder: rabbit
+      bindings:
+        # Evento "pedido pago/estornado", publicado pelo store-service.
+        # O group "notification" casa com o required-groups do store: é o nome da fila deste serviço
+        orderEvents-in-0:
+          destination: order.events
+          group: notification
+          content-type: application/json
+          consumer:
+            # Se o Resend ou o store estiverem fora do ar, tenta de novo (2s, 4s, 8s, 16s) antes de desistir
+            max-attempts: 5
+            back-off-initial-interval: 2000
+            back-off-multiplier: 2.0
+            back-off-max-interval: 30000
+      rabbit:
+        bindings:
+          orderEvents-in-0:
+            consumer:
+              # Depois das tentativas, a mensagem vai para a fila "order.events.notification.dlq" (não se perde)
+              auto-bind-dlq: true
+              republish-to-dlq: true
 
-store-service:
-  cors:
-    allowed-origins:
-      - ${DOMAIN}
+notification:
+  mail-from: ${MAIL_FROM:}
+  frontend-url: ${DOMAIN:http://localhost:3000}
+  internal-api-key: ${INTERNAL_API_KEY:}
+
+  # Docker: http://store:8080
+  # IntelliJ: http://localhost:8080
+  store-url: ${STORE_URL:http://localhost:8080}
+
+  # If empty = terminal log (only for dev mode)
+  resend-api-key: ${RESEND_API_KEY:}
 
 --- # Dev
 spring:
