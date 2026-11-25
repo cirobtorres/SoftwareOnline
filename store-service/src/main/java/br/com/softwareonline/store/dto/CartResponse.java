@@ -21,7 +21,10 @@ public record CartResponse(
             String imageUrl,
             BigDecimal unitPrice,
             int quantity,
-            BigDecimal subtotal
+            BigDecimal subtotal,
+            // false = produto excluído ou fora do catálogo depois de entrar no carrinho.
+            // O checkout recusa o carrinho enquanto houver item indisponível
+            boolean available
     ) {
         static Item from(CartItem item) {
             return new Item(
@@ -31,7 +34,8 @@ public record CartResponse(
                     item.getProduct().getImageUrl(),
                     item.getProduct().getPrice(),
                     item.getQuantity(),
-                    item.subtotal());
+                    item.subtotal(),
+                    item.getProduct().isAvailable());
         }
     }
 

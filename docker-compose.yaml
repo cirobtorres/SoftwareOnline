@@ -12,7 +12,9 @@ services:
       STORE_PASSWORD: ${STORE_PASSWORD}
       RABBITMQ_URL: ${RABBITMQ_URL}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      JWT_KEY_ID: ${JWT_KEY_ID}
       PAYMENT_URL: http://payment:8080 # porta DO CONTÊINER (a 8081 é só a porta publicada no host)
+    secrets: [JWT_PRIVATE_KEY, JWT_PUBLIC_KEY]
     ports: # (OPTIONAL)
       - "127.0.0.1:8080:8080" # HOST:CONTAINER
     depends_on:
@@ -124,6 +126,12 @@ services:
       - payment
     networks:
       - local-network
+
+secrets:
+  JWT_PRIVATE_KEY:
+    file: ./secrets/JWT_PRIVATE_KEY
+  JWT_PUBLIC_KEY:
+    file: ./secrets/JWT_PUBLIC_KEY
 
 networks:
   local-network:

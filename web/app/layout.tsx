@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "../styles/globals.css";
-import { CartProvider } from "../components/cart-provider";
-import { Header } from "../components/header";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,6 +18,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// Global shell only (html/body, fonts, CSS). The store header/footer and the
+// cart state live in app/(public)/layout.tsx so /admin (Phase 2) does not get them.
 export default function RootLayout({
   children,
 }: {
@@ -30,17 +30,7 @@ export default function RootLayout({
       lang="pt-br"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
-        <CartProvider>
-          <Header />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-            {children}
-          </main>
-          <footer className="border-t border-line px-4 py-6 text-center text-sm text-muted">
-            Pagamento processado pelo Mercado Pago.
-          </footer>
-        </CartProvider>
-      </body>
+      <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
 }

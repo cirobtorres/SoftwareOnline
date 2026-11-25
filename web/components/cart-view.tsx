@@ -47,6 +47,9 @@ export function CartView() {
     );
   }
 
+  // Products deleted / taken off the catalog after entering the cart: store-service refuses the checkout
+  const unavailable = cart.items.filter((item) => item.available === false).length;
+
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
       <section aria-label="Itens do carrinho" className="rounded-xl border border-line bg-surface">
@@ -74,7 +77,14 @@ export function CartView() {
         </div>
         <p className="mt-1 text-xs text-muted">A chave da licença chega por e-mail assim que o pagamento for confirmado.</p>
         <div className="mt-5">
-          <CheckoutForm cartId={cart.id} mode="new" />
+          {unavailable > 0 ? (
+            <p role="alert" className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-warn">
+              {unavailable === 1 ? "Um item não está mais disponível" : `${unavailable} itens não estão mais disponíveis`}.
+              Remova-{unavailable === 1 ? "o" : "os"} do carrinho para finalizar a compra.
+            </p>
+          ) : (
+            <CheckoutForm cartId={cart.id} mode="new" />
+          )}
         </div>
       </aside>
     </div>
@@ -92,6 +102,7 @@ function CartRow({
   onQuantity: (productId: string, quantity: number) => Promise<void>;
   onRemove: (productId: string) => Promise<void>;
 }) {
+  const unavailable = item.available === false;
   const stepper = "h-8 w-8 rounded-lg border border-line text-lg leading-none hover:bg-background disabled:cursor-not-allowed disabled:opacity-40";
 
   return (
@@ -100,7 +111,11 @@ function CartRow({
 
       <div className="min-w-40 flex-1">
         <p className="font-semibold leading-snug">{item.name}</p>
-        <p className="text-sm text-muted">{formatBRL(item.unitPrice)} por licença</p>
+        {unavailable ? (
+          <p className="text-sm font-semibold text-warn">Indisponível: remova para continuar</p>
+        ) : (
+          <p className="text-sm text-muted">{formatBRL(item.unitPrice)} por licença</p>
+        )}
       </div>
 
       <div className="flex items-center gap-2" role="group" aria-label={`Quantidade de ${item.name}`}>
@@ -108,7 +123,7 @@ function CartRow({
           type="button"
           className={stepper}
           aria-label="Diminuir quantidade"
-          disabled={busy || item.quantity <= 1}
+          disabled={busy || unavailable || item.quantity <= 1}
           onClick={() => void onQuantity(item.productId, item.quantity - 1)}
         >
           −
@@ -120,7 +135,7 @@ function CartRow({
           type="button"
           className={stepper}
           aria-label="Aumentar quantidade"
-          disabled={busy || item.quantity >= MAX_QUANTITY_PER_ITEM}
+          disabled={busy || unavailable || item.quantity >= MAX_QUANTITY_PER_ITEM}
           onClick={() => void onQuantity(item.productId, item.quantity + 1)}
         >
           +

@@ -39,9 +39,9 @@ public class CartService {
     public CartResponse addItem(UUID cartId, UUID productId, int quantity) {
         Cart cart = lock(cartId);
 
-        Product product = products.findById(productId)
+        Product product = products.findByIdAndDeletedAtIsNull(productId)
                 .orElseThrow(() -> new ProductNotFoundException(productId.toString()));
-        if (!product.isActive()) {
+        if (!product.isAvailable()) {
             throw new ProductUnavailableException(product.getName());
         }
 
@@ -52,6 +52,14 @@ public class CartService {
     @Transactional
     public CartResponse changeQuantity(UUID cartId, UUID productId, int quantity) {
         Cart cart = lock(cartId);
+        // Item de produto excluído/indisponível só pode ser removido
+        cart.getItems().stream()
+                .filter(item -> productId.equals(item.getProduct().getId()))
+                .findFirst()
+                .filter(item -> !item.getProduct().isAvailable())
+                .ifPresent(item -> {
+                    throw new ProductUnavailableException(item.getProduct().getName());
+                });
         cart.changeQuantity(productId, quantity);
         return CartResponse.from(cart);
     }

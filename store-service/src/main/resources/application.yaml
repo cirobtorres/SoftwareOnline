@@ -7,7 +7,7 @@ spring:
     compose:
       enabled: false
   config:
-    import: optional:file:../.env[.properties]
+    import: optional:file:../.env[.properties],optional:configtree:/run/secrets/
   datasource:
     url: jdbc:postgresql://${STORE_HOST}:${POSTGRES_PORT:5432}/${STORE_DB}${STORE_PARAMS:}
     username: ${STORE_USER}

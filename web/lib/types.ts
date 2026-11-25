@@ -17,6 +17,8 @@ export type CartItem = {
   unitPrice: number;
   quantity: number;
   subtotal: number;
+  // false = product deleted or taken off the catalog after it entered the cart: checkout is refused
+  available: boolean;
 };
 
 export type Cart = {

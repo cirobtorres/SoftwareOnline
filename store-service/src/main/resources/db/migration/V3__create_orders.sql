@@ -33,3 +33,6 @@ CREATE TABLE order_items (
     CONSTRAINT uq_order_items_order_product UNIQUE (order_id, product_id),
     CONSTRAINT ck_order_items_quantity CHECK (quantity > 0)
 );
+
+CREATE INDEX ix_orders_created_at ON orders (created_at DESC);
+CREATE INDEX ix_orders_status_created_at ON orders (status, created_at DESC);

@@ -1,0 +1,72 @@
+import { ErrorCode, STORE_AUTH } from "./contract";
+import { callStore, isTokenPair, StoreError, type TokenPair } from "./store-http";
+
+export type RefreshOutcome =
+  | { ok: true; tokens: TokenPair }
+  // invalid = expired/revoked/unknown refresh token; reuse = store detected a replayed token
+  // (it revokes the whole family); unavailable = network/5xx, the session may still be fine
+  | { ok: false; reason: "invalid" | "reuse" | "unavailable" };
+
+/**
+ * Single-flight refresh, per Next server process.
+ *
+ * Several requests of the same browser often arrive together with the same expired access
+ * token (page + RSC payloads + prefetches + BFF calls from several tabs). Without this, each
+ * one would send the same refresh token and every call after the first would look like a
+ * replay to store-service (REFRESH_REUSE_DETECTED -> session revoked).
+ *
+ * - key   = the refresh token the browser sent
+ * - value = Promise of the refresh in progress; after it settles the result is kept for
+ *           RESULT_TTL_MS so late parallel requests get the SAME new pair instead of
+ *           calling store-service with an already-rotated token.
+ *
+ * The Map lives on globalThis because the proxy and the route handlers may be bundled
+ * separately; within one process they then share it.
+ *
+ * Between DIFFERENT instances (several containers/pods) this Map does not help: the safety
+ * net there is the tolerance window of store-service (Spring, Phase 1), which accepts the
+ * previous refresh token for a few seconds after rotation and answers the same new pair
+ * instead of flagging reuse. Keep that window >= RESULT_TTL_MS.
+ */
+const RESULT_TTL_MS = 20_000;
+
+const globalStore = globalThis as typeof globalThis & {
+  __soAdminRefreshFlights?: Map<string, Promise<RefreshOutcome>>;
+};
+const flights = (globalStore.__soAdminRefreshFlights ??= new Map());
+
+export function refreshTokens(refreshToken: string): Promise<RefreshOutcome> {
+  const existing = flights.get(refreshToken);
+  if (existing) return existing;
+
+  const flight = callRefresh(refreshToken).then((outcome) => {
+    if (!outcome.ok && outcome.reason === "unavailable") {
+      flights.delete(refreshToken); // transient: let the next request try again
+    } else {
+      const timer = setTimeout(() => flights.delete(refreshToken), RESULT_TTL_MS);
+      (timer as { unref?: () => void }).unref?.();
+    }
+    return outcome;
+  });
+
+  flights.set(refreshToken, flight);
+  return flight;
+}
+
+async function callRefresh(refreshToken: string): Promise<RefreshOutcome> {
+  try {
+    const tokens = await callStore<unknown>(STORE_AUTH.refresh, {
+      method: "POST",
+      body: { refreshToken },
+    });
+    return isTokenPair(tokens) ? { ok: true, tokens } : { ok: false, reason: "unavailable" };
+  } catch (error) {
+    if (error instanceof StoreError && !error.unavailable) {
+      return {
+        ok: false,
+        reason: error.code === ErrorCode.REFRESH_REUSE_DETECTED ? "reuse" : "invalid",
+      };
+    }
+    return { ok: false, reason: "unavailable" };
+  }
+}

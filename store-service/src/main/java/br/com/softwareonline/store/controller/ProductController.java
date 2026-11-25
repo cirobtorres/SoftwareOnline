@@ -21,14 +21,14 @@ public class ProductController {
 
     @GetMapping
     public List<ProductResponse> list() {
-        return repository.findByActiveTrueOrderByNameAsc().stream()
+        return repository.findByActiveTrueAndDeletedAtIsNullOrderByNameAsc().stream()
                 .map(ProductResponse::from)
                 .toList();
     }
 
     @GetMapping("/{slug}")
     public ProductResponse findBySlug(@PathVariable String slug) {
-        return repository.findBySlugAndActiveTrue(slug)
+        return repository.findBySlugAndActiveTrueAndDeletedAtIsNull(slug)
                 .map(ProductResponse::from)
                 .orElseThrow(() -> new ProductNotFoundException(slug));
     }

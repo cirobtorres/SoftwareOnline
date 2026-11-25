@@ -61,9 +61,9 @@ public class OrderService {
         if (cart.getItems().isEmpty()) {
             throw new EmptyCartException(cartId);
         }
-        // Produto pode ter sido desativado depois de entrar no carrinho
+        // Produto pode ter sido desativado ou excluído depois de entrar no carrinho
         for (CartItem item : cart.getItems()) {
-            if (!item.getProduct().isActive()) {
+            if (!item.getProduct().isAvailable()) {
                 throw new ProductUnavailableException(item.getProduct().getName());
             }
         }
