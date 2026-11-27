@@ -19,12 +19,13 @@ export async function setPasswordWithToken(request: Request, storePath: string) 
   if (invalid) return problem(400, ErrorCode.INVALID_PASSWORD, invalid);
 
   try {
-    await callStore(storePath, { method: "POST", body: { token, password, newPassword: password } });
+    await callStore(storePath, { method: "POST", body: { token, newPassword: password } });
   } catch (error) {
     const blocking = tooManyAttempts(error) ?? unavailableResponse(error);
     if (blocking) return blocking;
-    if (error instanceof StoreError && error.status === 422) {
-      return problem(400, ErrorCode.INVALID_PASSWORD, "A senha não atende à política de segurança.");
+    if (error instanceof StoreError && error.code === "VALIDATION_FAILED") {
+      const message = error.errors?.newPassword ?? "A senha não atende à política de segurança.";
+      return problem(400, ErrorCode.INVALID_PASSWORD, message);
     }
     return invalidLink();
   }

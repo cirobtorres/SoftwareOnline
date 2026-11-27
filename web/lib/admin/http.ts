@@ -50,7 +50,7 @@ export function str(value: unknown): string {
 /** store-service down or broken: never leak its message. Returns null for other errors. */
 export function unavailableResponse(error: unknown): NextResponse | null {
   if (error instanceof StoreError && !error.unavailable) return null;
-  console.error("[admin-bff] store-service failure", error);
+  console.error("[admin-bff] store-service failure:", error instanceof Error ? error.message : error);
   return problem(
     503,
     ErrorCode.STORE_UNAVAILABLE,

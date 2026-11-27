@@ -1,4 +1,5 @@
 import { ErrorCode, STORE_AUTH } from "./contract";
+import type { ClientInfo } from "./client-info";
 import { callStore, isTokenPair, StoreError, type TokenPair } from "./store-http";
 
 export type RefreshOutcome =
@@ -17,29 +18,31 @@ export type RefreshOutcome =
  *
  * - key   = the refresh token the browser sent
  * - value = Promise of the refresh in progress; after it settles the result is kept for
- *           RESULT_TTL_MS so late parallel requests get the SAME new pair instead of
- *           calling store-service with an already-rotated token.
+ *           RESULT_TTL_MS (15 s, the same as the store's tolerance window) so late parallel
+ *           requests get the SAME new pair instead of calling store-service with an
+ *           already-rotated token.
  *
  * The Map lives on globalThis because the proxy and the route handlers may be bundled
  * separately; within one process they then share it.
  *
  * Between DIFFERENT instances (several containers/pods) this Map does not help: the safety
- * net there is the tolerance window of store-service (Spring, Phase 1), which accepts the
- * previous refresh token for a few seconds after rotation and answers the same new pair
- * instead of flagging reuse. Keep that window >= RESULT_TTL_MS.
+ * net there is the tolerance window of store-service (SPEC §6.3): a just-rotated token
+ * presented again within 15 s gets a working token instead of REFRESH_REUSE_DETECTED.
+ * Both windows are 15 s (SPEC §7.4).
  */
-const RESULT_TTL_MS = 20_000;
+const RESULT_TTL_MS = 15_000;
 
 const globalStore = globalThis as typeof globalThis & {
   __soAdminRefreshFlights?: Map<string, Promise<RefreshOutcome>>;
 };
 const flights = (globalStore.__soAdminRefreshFlights ??= new Map());
 
-export function refreshTokens(refreshToken: string): Promise<RefreshOutcome> {
+/** @param client browser IP / User-Agent (recorded by the store on the new token) */
+export function refreshTokens(refreshToken: string, client?: ClientInfo | null): Promise<RefreshOutcome> {
   const existing = flights.get(refreshToken);
   if (existing) return existing;
 
-  const flight = callRefresh(refreshToken).then((outcome) => {
+  const flight = callRefresh(refreshToken, client).then((outcome) => {
     if (!outcome.ok && outcome.reason === "unavailable") {
       flights.delete(refreshToken); // transient: let the next request try again
     } else {
@@ -53,11 +56,12 @@ export function refreshTokens(refreshToken: string): Promise<RefreshOutcome> {
   return flight;
 }
 
-async function callRefresh(refreshToken: string): Promise<RefreshOutcome> {
+async function callRefresh(refreshToken: string, client?: ClientInfo | null): Promise<RefreshOutcome> {
   try {
     const tokens = await callStore<unknown>(STORE_AUTH.refresh, {
       method: "POST",
       body: { refreshToken },
+      client,
     });
     return isTokenPair(tokens) ? { ok: true, tokens } : { ok: false, reason: "unavailable" };
   } catch (error) {

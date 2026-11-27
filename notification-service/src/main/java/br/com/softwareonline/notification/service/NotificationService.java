@@ -2,7 +2,9 @@ package br.com.softwareonline.notification.service;
 
 import br.com.softwareonline.notification.client.StoreClient;
 import br.com.softwareonline.notification.dto.OrderLicenses;
+import br.com.softwareonline.notification.event.AuthEmailEvent;
 import br.com.softwareonline.notification.event.OrderStatusChangedEvent;
+import br.com.softwareonline.notification.mail.Email;
 import br.com.softwareonline.notification.mail.EmailSender;
 import br.com.softwareonline.notification.mail.EmailTemplates;
 import org.slf4j.Logger;
@@ -42,6 +44,29 @@ public class NotificationService {
             case "REFUNDED" -> sender.send(templates.orderRefunded(event));
             default -> log.debug("No e-mail for status {} (order={})", status, event.orderId());
         }
+    }
+
+    /**
+     * E-mails of the admin area (invite, verification, reset, password changed). Same retry
+     * rules as the orders: provider down = exception = redelivery. The link is never logged.
+     */
+    public void handleAuthEmail(AuthEmailEvent event) {
+        if (event.to() == null || event.to().isBlank() || event.eventId() == null) {
+            log.error("Auth e-mail event without recipient or id, ignored: type={}", event.type());
+            return;
+        }
+        if (!"PASSWORD_CHANGED".equals(event.type()) && (event.link() == null || event.link().isBlank())) {
+            log.error("Auth e-mail event without link, ignored: id={} type={}", event.eventId(), event.type());
+            return;
+        }
+
+        Email email = templates.authEmail(event);
+        if (email == null) {
+            log.warn("Unknown auth e-mail type, ignored: id={} type={}", event.eventId(), event.type());
+            return;
+        }
+        sender.send(email);
+        log.info("Auth e-mail sent: id={} type={}", event.eventId(), event.type());
     }
 
     private void handlePaid(OrderStatusChangedEvent event) {

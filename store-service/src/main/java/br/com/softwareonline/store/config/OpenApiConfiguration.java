@@ -5,8 +5,7 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Esquema "Bearer JWT" no Swagger UI, usado pelos endpoints /api/admin/**.
- * Se a Fase 1 já declarou um esquema equivalente, aponte BEARER para o nome dele e apague este.
+ * Esquema "Bearer JWT" no Swagger UI, usado pelos endpoints /api/admin/** (único esquema do projeto).
  */
 @Configuration
 @SecurityScheme(name = OpenApiConfiguration.BEARER, type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")

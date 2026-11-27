@@ -38,11 +38,46 @@ spring:
           content-type: application/json
           producer:
             required-groups: notification
+        # E-mails de autenticação (convite, verificação, redefinição, "senha alterada"), enviados pelo notification-service
+        authEmails-out-0:
+          destination: auth.emails
+          content-type: application/json
+          producer:
+            required-groups: notification
+      # A fila do required-groups é declarada pelos DOIS lados (store e notification) e o RabbitMQ
+      # exige argumentos idênticos (senão: 406 PRECONDITION_FAILED). O notification usa DLQ
+      # (auto-bind-dlq), então o store declara a fila com a mesma DLQ
+      rabbit:
+        bindings:
+          orderEvents-out-0:
+            producer:
+              auto-bind-dlq: true
+          authEmails-out-0:
+            producer:
+              auto-bind-dlq: true
 
 store-service:
   cors:
     allowed-origins:
       - ${DOMAIN}
+
+# Autenticação dos administradores (SPEC §5 e §6). Tempos padrão em AuthProperties
+security:
+  auth:
+    frontend-url: ${DOMAIN}
+    # Compartilhada com o BFF do web: só com ela o store confia no X-Forwarded-For (gere com: openssl rand -hex 32)
+    bff-api-key: ${BFF_API_KEY:}
+    jwt:
+      # Docker: secrets em /run/secrets (configtree). Fora do Docker: variáveis de ambiente
+      private-key: ${JWT_PRIVATE_KEY:}
+      public-key: ${JWT_PUBLIC_KEY:}
+      key-id: ${JWT_KEY_ID:}
+      issuer: ${JWT_ISSUER:softwareonline-store}
+      audience: ${JWT_AUDIENCE:softwareonline-admin}
+    # Super usuário (SUPER_ADMIN), garantido a cada start (BootstrapAdmin). A senha só é usada na criação
+    bootstrap:
+      email: ${BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
 
 integration:
   # Em Docker o nome do serviço resolve (payment:8080); rodando no IntelliJ, use SERVER_PORT=8081 no payment
@@ -58,3 +93,7 @@ spring:
   flyway:
     # Em dev também carrega produtos de exemplo (db/seed). Em produção só db/migration
     locations: classpath:db/migration,classpath:db/seed
+
+# Swagger UI aberto só em dev (em produção /v3/api-docs e /swagger-ui caem no denyAll)
+store-service:
+  api-docs-public: true

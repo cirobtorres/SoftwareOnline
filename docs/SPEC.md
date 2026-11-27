@@ -18,7 +18,7 @@ Marketplace de licenças de software com **guest checkout** (cliente não tem co
 | `store-service`        | `store`   | Catálogo, carrinho, pedidos, chaves de licença, **usuários admin e auth** |
 | `payment-service`      | `payment` | Cobrança no Mercado Pago, webhook, status do pagamento                    |
 | `notification-service` | nenhum    | E-mails (Resend), só reage a eventos                                      |
-| RabbitMQ               |           | `payment.events`, `order.events` (+ eventos de e-mail de auth)            |
+| RabbitMQ               |           | `payment.events`, `order.events`, `auth.emails`                           |
 
 Regras de arquitetura:
 
@@ -45,7 +45,7 @@ Regras de arquitetura:
 
 ### Banco
 
-- Migrations Flyway **sequenciais** (`V5`, `V6`...), sem pular números. Nunca editar migration já aplicada.
+- Migrations Flyway **sequenciais** (`V5`, `V6`...), sem pular números. Nunca editar migration já aplicada **em produção**. Antes da primeira implantação em produção, editar uma migration existente é permitido, desde que todo banco de desenvolvimento seja recriado (`docker compose down -v`) e o `docs/FASES.md` registre a mudança.
 - `R__` (repetíveis) só para dados de exemplo em `db/seed` (carregados só em `development`), sempre idempotentes.
 - Índices: não duplicar os que uma constraint `UNIQUE` já cria. Unicidade que precisa ignorar excluídos = índice único **parcial**.
 
@@ -74,8 +74,8 @@ Regras de arquitetura:
 | `JWT_KEY_ID`               | store                        | `kid` do header do JWT                                                 |
 | `JWT_ISSUER`               | store, web                   | `iss` (ex.: `softwareonline-store`)                                    |
 | `JWT_AUDIENCE`             | store, web                   | `aud` (ex.: `softwareonline-admin`)                                    |
-| `BOOTSTRAP_ADMIN_EMAIL`    | store                        | Primeiro admin (só se não existir nenhum)                              |
-| `BOOTSTRAP_ADMIN_PASSWORD` | store                        | Idem. **Nunca logada**                                                 |
+| `BOOTSTRAP_ADMIN_EMAIL`    | store                        | E-mail do super usuário (`SUPER_ADMIN`), garantido a cada start       |
+| `BOOTSTRAP_ADMIN_PASSWORD` | store                        | Senha inicial do super usuário, usada só na criação. **Nunca logada** |
 | `BFF_API_KEY`              | store, web                   | Autentica o BFF para o store confiar em `X-Forwarded-For` (ver §6.4)   |
 | `STORE_SERVICE_URL`        | web                          | store visto pelo servidor Next (BFF)                                   |
 | `NEXT_PUBLIC_API_URL`      | web                          | store visto pelo navegador (só loja pública)                           |
@@ -98,7 +98,7 @@ Regras de arquitetura:
 
 ### 5.1 Tabelas
 
-**users**: `id` (UUID), `email` (único, normalizado: `trim` + minúsculas), `password_hash` (BCrypt), `role`, `enabled`, `email_verified_at`, `failed_attempts`, `locked_until`, `last_login_at`, `tokens_valid_after`, `created_at`, `updated_at`.
+**users**: `id` (UUID), `email` (único, normalizado: `trim` + minúsculas), `password_hash` (BCrypt), `role` (`ADMIN` | `SUPER_ADMIN`; no máximo um `SUPER_ADMIN`, índice único parcial), `enabled`, `email_verified_at`, `failed_attempts`, `locked_until`, `last_login_at`, `tokens_valid_after`, `created_at`, `updated_at`.
 
 **refresh_tokens**: `id`, `family_id`, `user_id`, `token_hash` (único, SHA-256), `created_at`, `expires_at`, `revoked_at`, `replaced_by`, `user_agent`, `ip`.
 
@@ -109,9 +109,15 @@ Regras de arquitetura:
 ### 5.2 Como um admin nasce
 
 - **Sem cadastro público.**
-- Um ADMIN convida por e-mail: cria o usuário (`enabled = true`, sem senha utilizável, `email_verified_at` nulo), gera token `ADMIN_INVITE` (48 h, uso único) e publica o evento de e-mail. O convidado define a senha pelo token, o que também marca o e-mail como verificado.
+- O **super usuário** (`SUPER_ADMIN`) convida por e-mail: cria o usuário com role `ADMIN` (`enabled = true`, sem senha utilizável, `email_verified_at` nulo), gera token `ADMIN_INVITE` (48 h, uso único) e publica o evento de e-mail. O convidado define a senha pelo token, o que também marca o e-mail como verificado. Convidados são sempre `ADMIN`.
 - Convidar um e-mail que já existe: `409`: o painel é só para admins, revelar a existência ali não é vazamento relevante.
-- **Bootstrap de produção:** se não existir nenhum ADMIN, criar o primeiro a partir de `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`, uma única vez, com `email_verified_at = now`. Nunca logar a senha. Variáveis ausentes = aviso no log (sem valores) e nada é criado.
+- **Roles:** `SUPER_ADMIN` está acima de `ADMIN`: pode tudo o que um `ADMIN` pode e, só ele, convidar admins. Existe um único `SUPER_ADMIN`.
+- **Seed do super usuário** (`BootstrapAdmin`, a cada start do store), a partir de `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`:
+  - o e-mail não existe e ainda não há `SUPER_ADMIN` → cria o `SUPER_ADMIN` (BCrypt, política de senha, `email_verified_at = now`);
+  - o e-mail é de um `ADMIN` e ainda não há `SUPER_ADMIN` → promove (senha intocada);
+  - o e-mail já é o `SUPER_ADMIN` → nada; **a senha nunca é sobrescrita** (trocar `BOOTSTRAP_ADMIN_PASSWORD` depois não tem efeito: use "esqueci minha senha");
+  - outro usuário já é o `SUPER_ADMIN` → nada, erro no log (trocar o super usuário é operação manual);
+  - variáveis ausentes ou senha fraca → aviso/erro no log, sem valores, e nada é criado. Nunca logar a senha.
 
 ### 5.3 Tokens de uso único
 
@@ -125,7 +131,7 @@ Links dos e-mails (gerados com `DOMAIN`):
 | `RESET_PASSWORD` | `/admin/redefinir-senha?token=...`              |
 | `ADMIN_INVITE`   | `/admin/redefinir-senha?token=...&tipo=convite` |
 
-O evento de e-mail leva o link com o token (vida curta, uso único). Não leva senha nem hash.
+Os e-mails de auth saem pelo evento `AuthEmailEvent` (exchange `auth.emails`, fila `auth.emails.notification`, com retentativas e DLQ como em `order.events`), publicado depois do commit: `{ eventId, type, to, link, expiresAt, occurredAt }`, com `type` = `ADMIN_INVITE` | `VERIFY_EMAIL` | `RESET_PASSWORD` | `PASSWORD_CHANGED`. O link leva o token (vida curta, uso único); nunca senha ou hash, e o link nunca vai para o log. Chave de idempotência do e-mail: `auth/{eventId}`.
 
 ### 5.4 Política de senha
 
@@ -142,10 +148,11 @@ Mínimo 8, máximo 16; pelo menos 1 minúscula (`a-z`), 1 maiúscula (`A-Z`), 1 
 
 ### 6.2 Tokens
 
-- **accessToken:** JWT **RS256**, 15 min, header com `kid`. Claims: `sub` (id do usuário), `roles` (ex.: `["ADMIN"]`), `jti`, `iss`, `aud`, `iat`, `exp`. **Sem e-mail ou nome** no token: dados do usuário vêm de `GET /me`.
+- **accessToken:** JWT **RS256**, 15 min, header com `kid`. Claims: `sub` (id do usuário), `roles` com as roles implícitas (`["ADMIN"]` ou `["SUPER_ADMIN", "ADMIN"]`, para quem só confere `ADMIN`, como o proxy do web, deixar o super usuário passar), `jti`, `iss`, `aud`, `iat`, `exp`. **Sem e-mail ou nome** no token: dados do usuário vêm de `GET /me`.
 - **refreshToken:** opaco, aleatório de **256 bits** (base64url), 30 dias. Só o `token_hash` (SHA-256) é salvo.
 - O filtro rejeita access token cuja `iat` seja anterior a `users.tokens_valid_after`, ou cujo usuário esteja desabilitado (revogação imediata ao trocar senha, sair de todos os dispositivos ou desativar).
-- Precisão: `tokens_valid_after` é gravado truncado em segundos, e a comparação é `iat < tokens_valid_after` → rejeita. Assim, um token emitido no mesmo segundo da troca (o novo par da troca de senha) continua válido.
+- Precisão: o `iat` do JWT tem precisão de segundos. Ao revogar (troca/redefinição de senha, sair de todos os dispositivos), `tokens_valid_after` recebe o **próximo segundo inteiro**, e a regra é `iat < tokens_valid_after` → rejeita; assim, todo token emitido até aquele instante cai. O par novo da troca de senha nasce com `iat = tokens_valid_after` (até 1 s no futuro) e passa na checagem.
+- O filtro lê o usuário a cada requisição autenticada e usa a role **do banco** (não a do claim), então mudança de role também vale na hora.
 
 ### 6.3 Rotação de refresh token
 
@@ -155,12 +162,14 @@ Mínimo 8, máximo 16; pelo menos 1 minúscula (`a-z`), 1 maiúscula (`A-Z`), 1 
 - **Reuse detection:** reuso fora da janela revoga **toda a família** e responde `401` com `code = REFRESH_REUSE_DETECTED`.
 - Registra `user_agent` e `ip` (o IP real do cliente, ver §6.4).
 - Tokens revogados são mantidos até expirar (necessários para a detecção).
-- Limpeza: `@Scheduled(cron = "0 0 3 * * *", zone = "America/Bahia")` exclui refresh tokens com `expires_at` vencido e one-time tokens expirados ou usados há mais de 7 dias. Usa **ShedLock** (JDBC, tabela `shedlock`) para rodar uma vez só com várias instâncias.
+- **Devolver o sucessor:** o banco só tem o hash, então o valor do sucessor fica em memória durante a janela, na instância que fez a rotação. Se a reapresentação chegar a **outra** instância, ela entrega ao chamador um token novo da mesma família (irmão), sem alarme. Na janela, o sucessor precisa estar ativo: se a família foi encerrada (logout) nesse meio-tempo, a resposta é `REFRESH_TOKEN_INVALID`.
+- Limpeza: `@Scheduled(cron = "0 0 3 * * *", zone = "America/Bahia")` exclui refresh tokens com `expires_at` vencido e one-time tokens cujo `expires_at` ou `used_at` passou há mais de 7 dias. Usa **ShedLock** (JDBC, tabela `shedlock`, hora do banco) para rodar uma vez só com várias instâncias.
 
 ### 6.4 Segurança de login
 
 - **Rate limiting** (Bucket4j, em memória, atrás de uma interface para trocar por Redis depois) em login, "esqueci a senha" e reenvio de verificação, **por IP e por e-mail**. Limites: login 10/min por IP e 5/min por e-mail; "esqueci" e reenvio 3 a cada 15 min por e-mail e 10 a cada 15 min por IP. Estouro: `429`, `code = RATE_LIMITED`.
-- **IP do cliente atrás do BFF:** o BFF repassa `X-Forwarded-For` (IP do navegador) e `User-Agent`, junto com `X-Bff-Api-Key` (`BFF_API_KEY`). O store só usa `X-Forwarded-For` quando a chave confere; sem ela, usa o IP da conexão. Sem isso, todo usuário cai no mesmo balde (o IP do servidor Next).
+- **IP do cliente atrás do BFF:** o BFF repassa `X-Forwarded-For` (IP do navegador) e `User-Agent`, junto com `X-Bff-Api-Key` (`BFF_API_KEY`). O store só usa `X-Forwarded-For` quando a chave confere; sem ela, usa o IP da conexão. Sem isso, todo usuário cai no mesmo balde (o IP do servidor Next). Em produção, o proxy reverso na frente do Next precisa **sobrescrever** `X-Forwarded-For` (não acrescentar ao que o navegador mandou).
+- O rate limit em memória conta por instância: com N instâncias do store, o limite efetivo é N vezes maior até a troca por Redis.
 - **Bloqueio:** 5 tentativas falhas bloqueiam por 15 min (`failed_attempts`, `locked_until`); zera no sucesso.
 - **Mensagens de login genéricas:** senha errada, e-mail inexistente, conta bloqueada, desabilitada ou não verificada respondem todas `401`, `code = INVALID_CREDENTIALS`, "E-mail ou senha inválidos."
 - **"Esqueci minha senha" e reenvio de verificação:** sempre a mesma resposta (`204`) e tempo de resposta semelhante, exista o e-mail ou não. O envio é assíncrono (evento) para o tempo não denunciar.
@@ -171,7 +180,7 @@ Prefixo `/api/admin/auth`. Públicos (permitAll): `login`, `refresh`, `logout`, 
 
 | Método | Rota                     | Corpo                              | Resposta                                                      |
 | ------ | ------------------------ | ---------------------------------- | ------------------------------------------------------------- |
-| POST   | `/login`                 | `{ email, password }`              | `200 { accessToken, refreshToken, refreshTokenExpiresIn }`    |
+| POST   | `/login`                 | `{ email, password }`              | `200 { accessToken, refreshToken, accessTokenExpiresIn, refreshTokenExpiresIn }`    |
 | POST   | `/refresh`               | `{ refreshToken }`                 | `200` (mesmo corpo do login)                                  |
 | POST   | `/logout`                | `{ refreshToken }`                 | `204` (revoga a família deste dispositivo)                    |
 | POST   | `/logout-all`            | —                                  | `204` (revoga todas as famílias + `tokens_valid_after = now`) |
@@ -182,7 +191,7 @@ Prefixo `/api/admin/auth`. Públicos (permitAll): `login`, `refresh`, `logout`, 
 | POST   | `/reset-password`        | `{ token, newPassword }`           | `204`                                                         |
 | POST   | `/accept-invite`         | `{ token, newPassword }`           | `204` (define senha + `email_verified_at`)                    |
 | POST   | `/change-password`       | `{ currentPassword, newPassword }` | `200` com **novo par de tokens** da sessão atual              |
-| POST   | `/api/admin/invitations` | `{ email }`                        | `201` (role ADMIN)                                            |
+| POST   | `/api/admin/invitations` | `{ email }`                        | `201` (só `SUPER_ADMIN`; convidado é `ADMIN`)                |
 
 Trocar ou redefinir senha: atualiza `tokens_valid_after`, revoga **todos** os refresh tokens do usuário e dispara o e-mail "sua senha foi alterada". Na troca de senha, o store devolve um par novo para a sessão atual não cair (as outras caem).
 
@@ -206,7 +215,9 @@ Trocar ou redefinir senha: atualiza `tokens_valid_after`, revoga **todos** os re
 
 - Sem token, ou token inválido/vencido/revogado → `401` com `code`.
 - Token válido sem a role exigida → **`404`** (não revela que a rota existe).
-- `/api/admin/**` exige role `ADMIN`; `/internal/**` exige `INTERNAL`; o resto segue a lista de rotas públicas da loja; `anyRequest().denyAll()`.
+- `/api/admin/invitations/**` exige `SUPER_ADMIN` (um `ADMIN` recebe o mesmo 404 de rota oculta); o resto de `/api/admin/**` exige `ADMIN` (o `SUPER_ADMIN` tem as duas authorities, lidas do banco a cada requisição); `/internal/**` exige `INTERNAL`; o resto segue a lista de rotas públicas da loja; `anyRequest().denyAll()`.
+- As rotas públicas de auth ignoram o header `Authorization` (um access token vencido enviado junto não vira 401).
+- Swagger (`/v3/api-docs/**`, `/swagger-ui/**`) só é público com `store-service.api-docs-public=true`, ligado no perfil `development`; em produção cai no `denyAll`.
 
 ---
 

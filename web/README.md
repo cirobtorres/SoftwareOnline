@@ -57,13 +57,13 @@ Login, recuperação de senha, convite, validação de e-mail, painel (`/admin/p
 
 - **Produtos e vendas:** as telas chamam `/api/admin/products/**` e `/api/admin/orders/**` (BFF), que repassam ao store-service com `callStoreAsAdmin` dentro de `adminRoute` (`lib/admin/bff.ts`). Filtros e página ficam na URL (`?busca=&situacao=&pagina=`, `?status=&de=&ate=&pagina=`). Exclusão de produto é soft delete no store-service.
 
-- **BFF:** o navegador só chama `/api/admin/**` (Route Handlers). Eles chamam o `store-service` com `Authorization: Bearer` lido do cookie. Rotas não-GET exigem `Sec-Fetch-Site: same-origin` (ou `Origin` igual a `APP_ORIGIN`).
+- **BFF:** o navegador só chama `/api/admin/**` (Route Handlers). Eles chamam o `store-service` com `Authorization: Bearer` lido do cookie e repassam `X-Forwarded-For`, `User-Agent` e `X-Bff-Api-Key` (IP real do navegador para o rate limit). Rotas não-GET exigem `Sec-Fetch-Site: same-origin` (ou `Origin` igual a `APP_ORIGIN`).
 - **Cookies:** `accessToken` (15 min) e `refreshToken` (30 dias), `httpOnly`, `SameSite=Lax`, `Path=/`, `Secure` conforme `ADMIN_COOKIE_SECURE`. Nada em `localStorage`.
 - **`proxy.ts`:** valida o JWT (RS256, chave pública, `exp`/`iss`/`aud`/role `ADMIN`). Sem sessão ou sem `ADMIN` em página protegida → **404 real** (igual a URL inexistente). Access expirado + refresh válido → renova na própria requisição (cookies novos na resposta e no header `cookie` repassado). Os handlers e o layout do painel verificam de novo.
-- **Refresh sem corrida:** no servidor, single-flight por refresh token (`lib/admin/refresh.ts`, resultado guardado ~20 s). No navegador, o `SessionKeeper` renova em ~80% da vida do token, com uma aba só por vez (Web Locks; fallback BroadcastChannel), e o `adminFetch` faz um refresh + uma repetição em `401 TOKEN_EXPIRED`. Entre instâncias do Next, a rede de segurança é a **janela de tolerância do store-service** (deve ser ≥ 20 s).
+- **Refresh sem corrida:** no servidor, single-flight por refresh token (`lib/admin/refresh.ts`, resultado guardado 15 s). No navegador, o `SessionKeeper` renova em ~80% da vida do token, com uma aba só por vez (Web Locks; fallback BroadcastChannel), e o `adminFetch` faz um refresh + uma repetição em `401 TOKEN_EXPIRED`. Entre instâncias do Next, a rede de segurança é a **janela de tolerância do store-service** (15 s, a mesma; ver `docs/SPEC.md` §6.3 e §7.4).
 - **Contrato com o store-service:** caminhos e códigos de erro em `lib/admin/contract.ts`.
 
-Variáveis: `STORE_SERVICE_URL`, `JWT_PUBLIC_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE`, `ADMIN_COOKIE_SECURE`, `APP_ORIGIN` (ver `.env.example`).
+Variáveis: `STORE_SERVICE_URL`, `JWT_PUBLIC_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE`, `BFF_API_KEY`, `ADMIN_COOKIE_SECURE`, `APP_ORIGIN` (ver `.env.example`).
 
 ## Limitações
 

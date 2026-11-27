@@ -12,7 +12,7 @@ spring:
     addresses: ${RABBITMQ_URL}
   cloud:
     function:
-      definition: orderEvents
+      definition: orderEvents;authEmails
     stream:
       default-binder: rabbit
       bindings:
@@ -28,11 +28,25 @@ spring:
             back-off-initial-interval: 2000
             back-off-multiplier: 2.0
             back-off-max-interval: 30000
+        # E-mails da área admin (convite, verificação, redefinição, "senha alterada"), publicados pelo store-service
+        authEmails-in-0:
+          destination: auth.emails
+          group: notification
+          content-type: application/json
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 2000
+            back-off-multiplier: 2.0
+            back-off-max-interval: 30000
       rabbit:
         bindings:
           orderEvents-in-0:
             consumer:
               # Depois das tentativas, a mensagem vai para a fila "order.events.notification.dlq" (não se perde)
+              auto-bind-dlq: true
+              republish-to-dlq: true
+          authEmails-in-0:
+            consumer:
               auto-bind-dlq: true
               republish-to-dlq: true
 

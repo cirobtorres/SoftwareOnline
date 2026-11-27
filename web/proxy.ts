@@ -10,6 +10,7 @@ import {
   isPublicAdminPath,
 } from "@/lib/admin/contract";
 import { checkAccessToken, isAdmin } from "@/lib/admin/jwt";
+import { clientInfoFrom } from "@/lib/admin/client-info";
 import { refreshTokens } from "@/lib/admin/refresh";
 import type { TokenPair } from "@/lib/admin/store-http";
 
@@ -89,7 +90,7 @@ async function resolveSession(request: NextRequest): Promise<Resolution> {
   if (!refreshToken) return { kind: "anonymous", clear: Boolean(accessToken) };
 
   // Single-flight: parallel requests of this browser share one rotation (see lib/admin/refresh.ts)
-  const outcome = await refreshTokens(refreshToken);
+  const outcome = await refreshTokens(refreshToken, clientInfoFrom(request.headers));
 
   if (outcome.ok) {
     const renewed = await checkAccessToken(outcome.tokens.accessToken);

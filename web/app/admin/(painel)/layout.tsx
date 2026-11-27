@@ -5,14 +5,27 @@ import { SessionKeeper } from "@/components/admin/session-keeper";
 import { readAdminSession } from "@/lib/admin/session";
 
 // Protected pages (/admin/painel, /admin/conta, and Phase 3 screens).
-export default function PainelLayout({ children }: { children: React.ReactNode }) {
+export default function PainelLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <SessionKeeper>
-      <AdminShell>
-        <Suspense fallback={<div aria-busy="true" className="h-48 rounded-xl border border-line bg-surface" />}>
-          <AdminGuard>{children}</AdminGuard>
-        </Suspense>
-      </AdminShell>
+      <Suspense>
+        <AdminShell>
+          <Suspense
+            fallback={
+              <div
+                aria-busy="true"
+                className="h-48 rounded-xl border border-line bg-surface"
+              />
+            }
+          >
+            <AdminGuard>{children}</AdminGuard>
+          </Suspense>
+        </AdminShell>
+      </Suspense>
     </SessionKeeper>
   );
 }

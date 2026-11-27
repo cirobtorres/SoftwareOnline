@@ -1,10 +1,9 @@
 // Contract of the admin area: cookie names, error codes, BFF routes and the store-service
 // endpoints the BFF calls. Safe to import from client and server code (no env, no secrets).
 //
-// ASSUMPTION (Phase 1 output was not attached): store-service auth endpoints live under
-// /api/admin/auth/*, answer RFC 9457 problems with an extra "code" property, and token
-// responses look like { accessToken, refreshToken, refreshTokenExpiresIn? (seconds) }.
-// If Phase 1 differs, adjust ONLY this file (paths/codes) and lib/admin/store-http.ts (shapes).
+// store-service contract: docs/SPEC.md §6.5 (endpoints) and §6.6 (error codes). Problems are
+// RFC 9457 with an extra "code"; token responses are
+// { accessToken, refreshToken, accessTokenExpiresIn, refreshTokenExpiresIn } (seconds).
 
 export const ACCESS_COOKIE = "accessToken";
 export const REFRESH_COOKIE = "refreshToken";
@@ -17,8 +16,13 @@ export const ADMIN_ROLE = "ADMIN";
 export const ErrorCode = {
   // from store-service (Phase 1)
   TOKEN_EXPIRED: "TOKEN_EXPIRED",
+  TOKEN_INVALID: "TOKEN_INVALID",
+  TOKEN_REVOKED: "TOKEN_REVOKED",
   REFRESH_REUSE_DETECTED: "REFRESH_REUSE_DETECTED",
+  REFRESH_TOKEN_INVALID: "REFRESH_TOKEN_INVALID",
   INVALID_CURRENT_PASSWORD: "INVALID_CURRENT_PASSWORD",
+  VALIDATION_FAILED: "VALIDATION_FAILED",
+  RATE_LIMITED: "RATE_LIMITED",
   // produced by the BFF / proxy
   UNAUTHENTICATED: "UNAUTHENTICATED",
   SESSION_ENDED: "SESSION_ENDED",
@@ -38,6 +42,7 @@ export const STORE_AUTH = {
   refresh: "/api/admin/auth/refresh",
   logout: "/api/admin/auth/logout",
   logoutAll: "/api/admin/auth/logout-all",
+  me: "/api/admin/auth/me",
   forgotPassword: "/api/admin/auth/forgot-password",
   resetPassword: "/api/admin/auth/reset-password",
   acceptInvite: "/api/admin/auth/accept-invite",

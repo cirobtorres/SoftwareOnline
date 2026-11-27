@@ -18,7 +18,12 @@ import java.util.Map;
  * Escopo restrito aos controllers do painel e precedência sobre o ApiExceptionHandler, para
  * não mudar as respostas das APIs públicas.
  */
-@RestControllerAdvice(assignableTypes = {AdminProductController.class, AdminOrderController.class})
+@RestControllerAdvice(assignableTypes = {
+        AdminProductController.class,
+        AdminOrderController.class,
+        AuthController.class,
+        InvitationController.class
+})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AdminValidationAdvice {
 

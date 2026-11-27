@@ -3,6 +3,7 @@ import { clearSessionCookies, writeSessionCookies } from "@/lib/admin/cookies";
 import { ErrorCode, REFRESH_COOKIE } from "@/lib/admin/contract";
 import { crossSiteRejection, json, problem } from "@/lib/admin/http";
 import { checkAccessToken, isAdmin, timingOf } from "@/lib/admin/jwt";
+import { currentClientInfo } from "@/lib/admin/client-info";
 import { refreshTokens } from "@/lib/admin/refresh";
 
 /**
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     return problem(401, ErrorCode.SESSION_ENDED, "Faça login novamente.");
   }
 
-  const outcome = await refreshTokens(refreshToken);
+  const outcome = await refreshTokens(refreshToken, await currentClientInfo());
 
   if (!outcome.ok) {
     if (outcome.reason === "unavailable") {

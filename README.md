@@ -71,6 +71,22 @@ Regras do carrinho:
 - Limite de 10 unidades por produto. Carrinho que já virou pedido não pode mais ser alterado.
 - O checkout é **repetível**: chamar de novo com o mesmo carrinho devolve o mesmo pedido (não duplica). Se o pagamento falhou no meio do caminho, basta repetir.
 
+### Área administrativa (auth)
+
+Login, sessão e senha dos administradores ficam em `/api/admin/auth/**` e convites em `/api/admin/invitations` (regras completas em [`docs/SPEC.md`](docs/SPEC.md) §5 e §6). Só o BFF do `web` chama essas rotas; o navegador nunca. Não há cadastro público. O **super usuário** (`SUPER_ADMIN`) nasce de `BOOTSTRAP_ADMIN_EMAIL`/`BOOTSTRAP_ADMIN_PASSWORD`: a cada start o store garante que ele exista (a senha só é usada para criá-lo e nunca é sobrescrita). Só ele convida admins (`ADMIN`), que podem tudo no painel menos convidar.
+
+Chaves do JWT (RS256), geradas uma vez e guardadas em `secrets/` (fora do git):
+
+```bash
+mkdir -p secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt.pem
+openssl pkcs8 -topk8 -nocrypt -in jwt.pem -outform DER | base64 -w0 > secrets/JWT_PRIVATE_KEY
+openssl rsa -in jwt.pem -pubout -outform DER | base64 -w0 > secrets/JWT_PUBLIC_KEY
+rm jwt.pem
+```
+
+O conteúdo de `secrets/JWT_PUBLIC_KEY` também vai em `JWT_PUBLIC_KEY` do `web/.env`. Em `development`, o Swagger UI fica aberto em `/swagger-ui.html`.
+
 ### Endpoints internos (só outros serviços)
 
 Exigem o header `X-Internal-Api-Key` (ver [Chamadas entre serviços](#chamadas-entre-serviços)).

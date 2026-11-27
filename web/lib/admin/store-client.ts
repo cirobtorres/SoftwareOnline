@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { currentClientInfo } from "./client-info";
 import { clearSessionCookies, writeSessionCookies } from "./cookies";
 import { ACCESS_COOKIE, ErrorCode, REFRESH_COOKIE } from "./contract";
 import { refreshTokens } from "./refresh";
@@ -32,7 +33,7 @@ export async function callStoreAsAdmin<T>(
     throw new StoreError(401, ErrorCode.UNAUTHENTICATED, "Sessão", "sem refresh token");
   }
 
-  const outcome = await refreshTokens(refreshToken);
+  const outcome = await refreshTokens(refreshToken, await currentClientInfo());
   if (!outcome.ok) {
     if (outcome.reason === "unavailable") {
       throw new StoreError(503, ErrorCode.STORE_UNAVAILABLE, "Sem conexão", "refresh indisponível");

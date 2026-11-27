@@ -13,6 +13,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleStoreException(StoreException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
         problem.setTitle(ex.getTitle());
+        if (ex.getCode() != null) {
+            problem.setProperty("code", ex.getCode());
+        }
         return problem;
     }
 }

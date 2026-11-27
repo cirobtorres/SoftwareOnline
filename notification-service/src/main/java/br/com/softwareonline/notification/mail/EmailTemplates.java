@@ -2,12 +2,17 @@ package br.com.softwareonline.notification.mail;
 
 import br.com.softwareonline.notification.config.NotificationProperties;
 import br.com.softwareonline.notification.dto.OrderLicenses;
+import br.com.softwareonline.notification.event.AuthEmailEvent;
 import br.com.softwareonline.notification.event.OrderStatusChangedEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 
 /**
@@ -23,6 +28,11 @@ public class EmailTemplates {
     private static final String LINE = "#D9DFEA";
     private static final String ACCENT = "#2F5BFF";
     private static final String FONT = "Arial,Helvetica,sans-serif";
+
+    private static final String PURCHASE_FOOTER = "Você recebeu este e-mail porque fez uma compra na Software Online.";
+    private static final String ADMIN_FOOTER = "E-mail da área administrativa da Software Online. Se você não esperava por ele, ignore-o.";
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm", Locale.of("pt", "BR"))
+            .withZone(ZoneId.of("America/Sao_Paulo"));
 
     private final NotificationProperties properties;
 
@@ -113,9 +123,76 @@ public class EmailTemplates {
                 "order-refunded/" + event.orderId());
     }
 
+    // ---------------------------------------------------------------- admin auth e-mails
+
+    /**
+     * E-mails of the admin area (store-service auth.emails). Idempotency key = event id, so a
+     * redelivered event is sent once. Returns null for an unknown type.
+     */
+    public Email authEmail(AuthEmailEvent event) {
+        String until = expiresText(event.expiresAt());
+        return switch (event.type() == null ? "" : event.type()) {
+            case "ADMIN_INVITE" -> auth(event,
+                    "Convite para o painel da Software Online",
+                    "Você foi convidado",
+                    p("Você foi convidado para administrar a Software Online. Crie sua senha para acessar o painel.")
+                            + button("Criar senha", event.link())
+                            + p("O link vale até " + esc(until) + " e só pode ser usado uma vez."),
+                    "Você foi convidado para administrar a Software Online.\n\nCrie sua senha: " + event.link()
+                            + "\n\nO link vale até " + until + " e só pode ser usado uma vez.\n");
+            case "VERIFY_EMAIL" -> auth(event,
+                    "Confirme seu e-mail",
+                    "Confirme seu e-mail",
+                    p("Confirme o e-mail da sua conta no painel da Software Online.")
+                            + button("Confirmar e-mail", event.link())
+                            + p("O link vale até " + esc(until) + " e só pode ser usado uma vez."),
+                    "Confirme o e-mail da sua conta no painel da Software Online: " + event.link()
+                            + "\n\nO link vale até " + until + " e só pode ser usado uma vez.\n");
+            case "RESET_PASSWORD" -> auth(event,
+                    "Redefinição de senha",
+                    "Redefinir senha",
+                    p("Recebemos um pedido para redefinir a senha da sua conta no painel.")
+                            + button("Criar nova senha", event.link())
+                            + p("O link vale até " + esc(until) + " e só pode ser usado uma vez. "
+                            + "Se você não pediu, ignore este e-mail: sua senha continua a mesma."),
+                    "Recebemos um pedido para redefinir a senha da sua conta no painel.\n\nCrie uma nova senha: " + event.link()
+                            + "\n\nO link vale até " + until + " e só pode ser usado uma vez. "
+                            + "Se você não pediu, ignore este e-mail: sua senha continua a mesma.\n");
+            case "PASSWORD_CHANGED" -> auth(event,
+                    "Sua senha foi alterada",
+                    "Senha alterada",
+                    p("A senha da sua conta no painel da Software Online foi alterada, e as sessões abertas foram encerradas.")
+                            + p("Se não foi você, redefina a senha agora pela opção \"Esqueci minha senha\" na tela de login "
+                            + "e avise os outros administradores."),
+                    "A senha da sua conta no painel da Software Online foi alterada, e as sessões abertas foram encerradas.\n\n"
+                            + "Se não foi você, redefina a senha agora pela opção \"Esqueci minha senha\" na tela de login "
+                            + "e avise os outros administradores.\n");
+            default -> null;
+        };
+    }
+
+    private Email auth(AuthEmailEvent event, String subject, String heading, String html, String text) {
+        return new Email(event.to(), subject, layout(subject, heading, html, ADMIN_FOOTER), text, "auth/" + event.eventId());
+    }
+
+    private static String expiresText(String iso) {
+        if (iso == null) {
+            return "";
+        }
+        try {
+            return WHEN.format(Instant.parse(iso)) + " (horário de Brasília)";
+        } catch (DateTimeParseException e) {
+            return iso;
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private String layout(String preheader, String heading, String bodyHtml) {
+        return layout(preheader, heading, bodyHtml, PURCHASE_FOOTER);
+    }
+
+    private String layout(String preheader, String heading, String bodyHtml, String footer) {
         return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + esc(heading) + "</title></head>"
                 + "<body style=\"margin:0;padding:0;background:#EEF1F6;\">"
                 + "<span style=\"display:none;max-height:0;overflow:hidden;opacity:0;\">" + esc(preheader) + "</span>"
@@ -129,7 +206,7 @@ public class EmailTemplates {
                 + bodyHtml
                 + "</td></tr></table>"
                 + "<p style=\"font-family:" + FONT + ";font-size:12px;color:" + MUTED + ";margin:16px 0 0 0;\">"
-                + "Você recebeu este e-mail porque fez uma compra na Software Online.</p>"
+                + esc(footer) + "</p>"
                 + "</td></tr></table></body></html>";
     }
 
