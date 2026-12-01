@@ -21,6 +21,13 @@ class StoreServiceApplicationTests {
 		registry.add("security.auth.jwt.public-key", () -> AuthTestSupport.base64(keys.getPublic().getEncoded()));
 	}
 
+	// License key secrets are mandatory since Phase 4 (32 random bytes each)
+	@DynamicPropertySource
+	static void licenseSecrets(DynamicPropertyRegistry registry) {
+		registry.add("licenses.encryption-key", () -> br.com.softwareonline.store.service.license.LicenseTestSupport.randomBase64Key());
+		registry.add("licenses.fingerprint-secret", () -> br.com.softwareonline.store.service.license.LicenseTestSupport.randomBase64Key());
+	}
+
 	@Test
 	void contextLoads() {
 	}

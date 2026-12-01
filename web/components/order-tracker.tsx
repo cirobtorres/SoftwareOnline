@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApiError, getOrder } from "@/lib/api";
 import { formatBRL, orderRef } from "@/lib/format";
-import { cartIdStore, clearCheckoutSession, payerEmailStore, useStoredValue } from "@/lib/storage";
+import {
+  cartIdStore,
+  clearCheckoutSession,
+  payerEmailStore,
+  useStoredValue,
+} from "@/lib/storage";
 import type { Order, OrderStatus } from "@/lib/types";
 import { CheckoutForm } from "./checkout-form";
 
@@ -16,23 +21,29 @@ type State =
   | { kind: "notfound" }
   | { kind: "ready"; order: Order; gaveUp: boolean };
 
-const COPY: Record<OrderStatus, { title: string; text: string; tone: string }> = {
-  PENDING_PAYMENT: {
-    title: "Aguardando a confirmação do pagamento",
-    text: "Alguns meios de pagamento levam mais tempo para confirmar. Esta página atualiza sozinha.",
-    tone: "text-warn",
-  },
-  PAID: {
-    title: "Pagamento confirmado",
-    text: "Você receberá as chaves de licença no e-mail informado na compra. Se não chegar em alguns minutos, confira a caixa de spam.",
-    tone: "text-ok",
-  },
-  REFUNDED: {
-    title: "Pedido estornado",
-    text: "O pagamento deste pedido foi estornado ou contestado. O valor volta pela forma de pagamento usada.",
-    tone: "text-danger",
-  },
-};
+const COPY: Record<OrderStatus, { title: string; text: string; tone: string }> =
+  {
+    PENDING_PAYMENT: {
+      title: "Aguardando a confirmação do pagamento",
+      text: "Alguns meios de pagamento levam mais tempo para confirmar. Esta página atualiza sozinha.",
+      tone: "text-warn",
+    },
+    AWAITING_STOCK: {
+      title: "Pagamento confirmado",
+      text: "Estamos preparando suas chaves de licença. Assim que estiverem prontas, elas chegam no e-mail informado na compra.",
+      tone: "text-ok",
+    },
+    PAID: {
+      title: "Pagamento confirmado",
+      text: "Você receberá as chaves de licença no e-mail informado na compra. Se não chegar em alguns minutos, confira a caixa de spam.",
+      tone: "text-ok",
+    },
+    REFUNDED: {
+      title: "Pedido estornado",
+      text: "O pagamento deste pedido foi estornado ou contestado. O valor volta pela forma de pagamento usada.",
+      tone: "text-danger",
+    },
+  };
 
 /** Shows an order and keeps checking it until the payment is confirmed (the webhook is what updates it). */
 export function OrderTracker({ token }: { token: string | null }) {
@@ -64,7 +75,9 @@ export function OrderTracker({ token }: { token: string | null }) {
 
       polls += 1;
       if (polls >= MAX_POLLS) {
-        setState((previous) => (previous.kind === "ready" ? { ...previous, gaveUp: true } : previous));
+        setState((previous) =>
+          previous.kind === "ready" ? { ...previous, gaveUp: true } : previous,
+        );
         return;
       }
       timer = setTimeout(check, POLL_EVERY_MS);
@@ -83,9 +96,13 @@ export function OrderTracker({ token }: { token: string | null }) {
       <div className="max-w-lg rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-semibold">Pedido não encontrado</h2>
         <p className="mt-1 text-sm text-muted">
-          Abra o link que enviamos por e-mail ou volte ao catálogo para fazer uma nova compra.
+          Abra o link que enviamos por e-mail ou volte ao catálogo para fazer
+          uma nova compra.
         </p>
-        <Link href="/" className="mt-4 inline-block rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
+        <Link
+          href="/"
+          className="mt-4 inline-block rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+        >
           Ver produtos
         </Link>
       </div>
@@ -93,7 +110,13 @@ export function OrderTracker({ token }: { token: string | null }) {
   }
 
   if (state.kind === "loading") {
-    return <div aria-busy="true" aria-label="Carregando pedido" className="h-48 max-w-lg rounded-xl border border-line bg-surface motion-safe:animate-pulse" />;
+    return (
+      <div
+        aria-busy="true"
+        aria-label="Carregando pedido"
+        className="h-48 max-w-lg rounded-xl border border-line bg-surface motion-safe:animate-pulse"
+      />
+    );
   }
 
   const { order, gaveUp } = state;
@@ -102,21 +125,27 @@ export function OrderTracker({ token }: { token: string | null }) {
   return (
     <div className="max-w-lg rounded-xl border border-line bg-surface">
       <div className="border-b border-line p-6">
-        <p className="text-sm text-muted">Pedido #{orderRef(order.publicToken)}</p>
+        <p className="text-sm text-muted">
+          Pedido #{orderRef(order.publicToken)}
+        </p>
         <h2 className={`mt-1 text-xl font-semibold ${copy.tone}`} role="status">
           {copy.title}
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{copy.text}</p>
         {order.status === "PENDING_PAYMENT" && gaveUp && (
           <p className="mt-2 text-sm text-muted">
-            Ainda não recebemos a confirmação. Pode fechar esta página: enviaremos um e-mail quando o pagamento for confirmado.
+            Ainda não recebemos a confirmação. Pode fechar esta página:
+            enviaremos um e-mail quando o pagamento for confirmado.
           </p>
         )}
       </div>
 
       <ul className="divide-y divide-line px-6">
         {order.items.map((item) => (
-          <li key={item.productId} className="flex items-baseline justify-between gap-4 py-3 text-sm">
+          <li
+            key={item.productId}
+            className="flex items-baseline justify-between gap-4 py-3 text-sm"
+          >
             <span>
               {item.title} <span className="text-muted">× {item.quantity}</span>
             </span>
@@ -143,7 +172,9 @@ function PayAgain() {
 
   return (
     <div className="border-t border-line p-6">
-      <p className="mb-3 text-sm text-muted">Fechou a janela do Mercado Pago sem pagar?</p>
+      <p className="mb-3 text-sm text-muted">
+        Fechou a janela do Mercado Pago sem pagar?
+      </p>
       <CheckoutForm cartId={cartId} mode="resume" />
     </div>
   );

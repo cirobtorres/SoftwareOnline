@@ -83,14 +83,30 @@ public class PurchaseOrder {
         }
     }
 
-    /** @return true se o pedido passou de PENDING_PAYMENT para PAID */
-    public boolean markPaid() {
+    /**
+     * Pagamento confirmado (SPEC §8.4): PAID se toda unidade recebeu chave, AWAITING_STOCK se faltou estoque.
+     * @return true se o pedido saiu de PENDING_PAYMENT agora (false = evento repetido)
+     */
+    public boolean confirmPayment(boolean licensesAllocated) {
         if (status != OrderStatus.PENDING_PAYMENT) {
             return false;
         }
-        this.status = OrderStatus.PAID;
+        this.status = licensesAllocated ? OrderStatus.PAID : OrderStatus.AWAITING_STOCK;
         this.paidAt = Instant.now();
         return true;
+    }
+
+    /** Chegou estoque: AWAITING_STOCK -> PAID. @return false se o pedido não estava esperando */
+    public boolean fulfillAwaitingStock() {
+        if (status != OrderStatus.AWAITING_STOCK) {
+            return false;
+        }
+        this.status = OrderStatus.PAID;
+        return true;
+    }
+
+    public boolean isPaymentConfirmable() {
+        return status == OrderStatus.PENDING_PAYMENT;
     }
 
     /** @return true se o pedido passou para REFUNDED */

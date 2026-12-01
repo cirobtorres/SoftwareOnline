@@ -9,6 +9,9 @@ import br.com.softwareonline.store.exception.ProductUnavailableException;
 import br.com.softwareonline.store.repository.CartRepository;
 import br.com.softwareonline.store.repository.ProductRepository;
 import br.com.softwareonline.store.repository.PurchaseOrderRepository;
+import br.com.softwareonline.store.service.license.LicenseAllocator;
+import br.com.softwareonline.store.service.license.LicenseStock;
+import br.com.softwareonline.store.service.license.StockAlertNotifier;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +38,9 @@ class DeletedProductInCartTest {
     @Mock CartRepository carts;
     @Mock ProductRepository products;
     @Mock PurchaseOrderRepository orders;
-    @Mock LicenseService licenses;
+    @Mock LicenseAllocator allocator;
+    @Mock LicenseStock stock;
+    @Mock StockAlertNotifier stockAlerts;
     @Mock ApplicationEventPublisher events;
 
     Product kept;
@@ -70,7 +75,7 @@ class DeletedProductInCartTest {
 
     @Test
     void checkoutIsBlocked() {
-        OrderService orderService = new OrderService(carts, orders, licenses, events);
+        OrderService orderService = new OrderService(carts, orders, allocator, stock, stockAlerts, events);
         when(carts.findByIdForUpdate(cartId)).thenReturn(Optional.of(cart));
         when(orders.findByCartId(cartId)).thenReturn(Optional.empty());
 
@@ -81,7 +86,7 @@ class DeletedProductInCartTest {
 
     @Test
     void deletedItemCanOnlyBeRemoved() {
-        CartService cartService = new CartService(carts, products);
+        CartService cartService = new CartService(carts, products, stock);
         when(carts.findByIdForUpdate(cartId)).thenReturn(Optional.of(cart));
 
         assertThatThrownBy(() -> cartService.changeQuantity(cartId, deleted.getId(), 1))
@@ -93,7 +98,7 @@ class DeletedProductInCartTest {
 
     @Test
     void deletedProductCannotBeAdded() {
-        CartService cartService = new CartService(carts, products);
+        CartService cartService = new CartService(carts, products, stock);
         when(carts.findByIdForUpdate(cartId)).thenReturn(Optional.of(cart));
         when(products.findByIdAndDeletedAtIsNull(deleted.getId())).thenReturn(Optional.empty());
 

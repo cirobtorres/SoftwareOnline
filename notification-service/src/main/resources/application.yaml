@@ -62,6 +62,10 @@ notification:
   # If empty = terminal log (only for dev mode)
   resend-api-key: ${RESEND_API_KEY:}
 
+  # The SAME value as the store-service: decrypts the license keys of the order events (SPEC §8.4).
+  # Required: the service does not start without it. Generate with: openssl rand -base64 32
+  license-key-encryption-key: ${LICENSE_KEY_ENCRYPTION_KEY:}
+
 --- # Dev
 spring:
   config:

@@ -50,7 +50,7 @@ class AdminQueriesDataJpaTest {
         cart.addItem(product, 1);
         carts.save(cart);
         PurchaseOrder order = orders.save(PurchaseOrder.fromCart(cart, "cliente@exemplo.com"));
-        if (status == OrderStatus.PAID) order.markPaid();
+        if (status == OrderStatus.PAID) order.confirmPayment(true);
         em.flush();
         em.createNativeQuery("update orders set created_at = :at where id = :id")
                 .setParameter("at", Instant.parse(createdAt))

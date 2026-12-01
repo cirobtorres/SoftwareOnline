@@ -24,7 +24,7 @@ Regras de arquitetura:
 
 - Cada serviço tem o próprio banco; nenhum lê o banco do outro; não há FK entre serviços.
 - Chamadas entre serviços: `X-Internal-Api-Key` (`INTERNAL_API_KEY`), rotas `/internal/**` (role `INTERNAL`).
-- Chaves de licença **nunca** trafegam no RabbitMQ: só pela chamada interna autenticada.
+- Chaves de licença **nunca** trafegam ou ficam em **texto puro**: no banco e no evento `order.events` vão cifradas (AES-256-GCM, §8.4); só o notification-service decifra, na hora de montar o e-mail. Nunca no log nem no navegador (o painel vê só a chave mascarada). _(Mudou na Fase 4: antes, "nunca no RabbitMQ".)_
 - O payment-service nunca confia em preço vindo do front: cobra o que o store informa.
 
 ---
@@ -52,7 +52,7 @@ Regras de arquitetura:
 ### Testes (sem Docker local)
 
 - JUnit 5 + Mockito para serviços.
-- `@DataJpaTest` com **H2 em modo PostgreSQL** (Flyway desligado, schema pelas entidades). O que só existe no Postgres (índice parcial, `FOR UPDATE SKIP LOCKED`) é coberto por testes de serviço e pelo teste com Testcontainers (exige Docker, roda na CI).
+- `@DataJpaTest` com **H2 em modo PostgreSQL** (Flyway desligado, schema pelas entidades). O que só existe no Postgres (índice parcial, `CHECK`s da migration) é coberto por testes de serviço e pelo teste com Testcontainers (exige Docker, roda na CI). `FOR UPDATE SKIP LOCKED` roda no H2 (2.2.220+) e é testado com transações reais em paralelo. Constraints únicas que o H2 precisa aplicar são declaradas também na entidade (`@Table(uniqueConstraints)`).
 - Pacotes de teste do Boot 4: `org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest`, `org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase`, `org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest`.
 
 ### Entrega de fase
@@ -65,22 +65,24 @@ Regras de arquitetura:
 
 ## 3. Variáveis de ambiente
 
-| Variável                   | Serviço                      | Uso                                                                    |
-| -------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `DOMAIN`                   | todos                        | Origem do front (CORS, links de e-mail)                                |
-| `INTERNAL_API_KEY`         | store, payment, notification | Chamadas `/internal/**`                                                |
-| `JWT_PRIVATE_KEY`          | store                        | Chave privada RSA, **base64 de DER PKCS#8**                            |
-| `JWT_PUBLIC_KEY`           | store, web                   | Chave pública RSA, **base64 de DER X.509/SPKI** (mesmo valor nos dois) |
-| `JWT_KEY_ID`               | store                        | `kid` do header do JWT                                                 |
-| `JWT_ISSUER`               | store, web                   | `iss` (ex.: `softwareonline-store`)                                    |
-| `JWT_AUDIENCE`             | store, web                   | `aud` (ex.: `softwareonline-admin`)                                    |
-| `BOOTSTRAP_ADMIN_EMAIL`    | store                        | E-mail do super usuário (`SUPER_ADMIN`), garantido a cada start       |
-| `BOOTSTRAP_ADMIN_PASSWORD` | store                        | Senha inicial do super usuário, usada só na criação. **Nunca logada** |
-| `BFF_API_KEY`              | store, web                   | Autentica o BFF para o store confiar em `X-Forwarded-For` (ver §6.4)   |
-| `STORE_SERVICE_URL`        | web                          | store visto pelo servidor Next (BFF)                                   |
-| `NEXT_PUBLIC_API_URL`      | web                          | store visto pelo navegador (só loja pública)                           |
-| `ADMIN_COOKIE_SECURE`      | web                          | `false` só em `http://localhost`                                       |
-| `APP_ORIGIN`               | web                          | Origem pública do site (checagem de Origin do BFF)                     |
+| Variável                         | Serviço                      | Uso                                                                                                                                                                        |
+| -------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DOMAIN`                         | todos                        | Origem do front (CORS, links de e-mail)                                                                                                                                    |
+| `INTERNAL_API_KEY`               | store, payment, notification | Chamadas `/internal/**`                                                                                                                                                    |
+| `JWT_PRIVATE_KEY`                | store                        | Chave privada RSA, **base64 de DER PKCS#8**                                                                                                                                |
+| `JWT_PUBLIC_KEY`                 | store, web                   | Chave pública RSA, **base64 de DER X.509/SPKI** (mesmo valor nos dois)                                                                                                     |
+| `JWT_KEY_ID`                     | store                        | `kid` do header do JWT                                                                                                                                                     |
+| `JWT_ISSUER`                     | store, web                   | `iss` (ex.: `softwareonline-store`)                                                                                                                                        |
+| `JWT_AUDIENCE`                   | store, web                   | `aud` (ex.: `softwareonline-admin`)                                                                                                                                        |
+| `BOOTSTRAP_ADMIN_EMAIL`          | store                        | E-mail do super usuário (`SUPER_ADMIN`), garantido a cada start                                                                                                            |
+| `BOOTSTRAP_ADMIN_PASSWORD`       | store                        | Senha inicial do super usuário, usada só na criação. **Nunca logada**                                                                                                      |
+| `BFF_API_KEY`                    | store, web                   | Autentica o BFF para o store confiar em `X-Forwarded-For` (ver §6.4)                                                                                                       |
+| `STORE_SERVICE_URL`              | web                          | store visto pelo servidor Next (BFF)                                                                                                                                       |
+| `NEXT_PUBLIC_API_URL`            | web                          | store visto pelo navegador (só loja pública)                                                                                                                               |
+| `ADMIN_COOKIE_SECURE`            | web                          | `false` só em `http://localhost`                                                                                                                                           |
+| `APP_ORIGIN`                     | web                          | Origem pública do site (checagem de Origin do BFF)                                                                                                                         |
+| `LICENSE_KEY_ENCRYPTION_KEY`     | store, notification          | AES-256 das chaves de licença: 32 bytes em base64 (`openssl rand -base64 32`), **mesmo valor nos dois**. Obrigatória; nunca trocar depois de importar chaves (sem rotação) |
+| `LICENSE_KEY_FINGERPRINT_SECRET` | store                        | Segredo do HMAC-SHA256 de duplicatas: ≥ 32 bytes em base64. Obrigatório                                                                                                    |
 
 ---
 
@@ -88,9 +90,10 @@ Regras de arquitetura:
 
 - Carrinho: UUID aleatório funciona como "senha" (guardado no `localStorage`, nunca em URL). Guarda só produto e quantidade; preço é sempre o atual. Máx. 10 unidades por produto.
 - Checkout repetível: mesmo carrinho → mesmo pedido.
-- Item de carrinho tem `available` (`false` = produto excluído ou fora do catálogo). Item indisponível só pode ser removido; **o checkout é recusado (409)** enquanto houver item indisponível. O web mostra "Indisponível" e troca o formulário de checkout por um aviso.
-- Pedido: `PENDING_PAYMENT → PAID → REFUNDED`. `order_items` guarda **snapshot** de `title` e `unit_price`.
-- Pagamento aprovado só marca `PAID` se o valor bate com o total; chaves reservadas na mesma transação (tudo ou nada).
+- Produto do catálogo tem `available` (`false` = sem chave `AVAILABLE`): o web mostra "Indisponível" e não deixa adicionar; o store recusa adicionar ao carrinho e o checkout (`409 OUT_OF_STOCK`, verificado depois da disponibilidade no catálogo).
+- Item de carrinho tem `available` (`false` = produto excluído, fora do catálogo ou sem estoque). Item indisponível só pode ser removido; **o checkout é recusado (409)** enquanto houver item indisponível. O web mostra "Indisponível" e troca o formulário de checkout por um aviso.
+- Pedido: `PENDING_PAYMENT → PAID → REFUNDED`, ou `PENDING_PAYMENT → AWAITING_STOCK → PAID` quando falta chave (§8.4); `AWAITING_STOCK → REFUNDED` também vale. `order_items` guarda **snapshot** de `title` e `unit_price`. `paid_at` = confirmação do pagamento (também em `AWAITING_STOCK`).
+- Pagamento aprovado só é confirmado se o valor bate com o total; as chaves são reservadas na mesma transação (tudo ou nada).
 
 ---
 
@@ -131,7 +134,7 @@ Links dos e-mails (gerados com `DOMAIN`):
 | `RESET_PASSWORD` | `/admin/redefinir-senha?token=...`              |
 | `ADMIN_INVITE`   | `/admin/redefinir-senha?token=...&tipo=convite` |
 
-Os e-mails de auth saem pelo evento `AuthEmailEvent` (exchange `auth.emails`, fila `auth.emails.notification`, com retentativas e DLQ como em `order.events`), publicado depois do commit: `{ eventId, type, to, link, expiresAt, occurredAt }`, com `type` = `ADMIN_INVITE` | `VERIFY_EMAIL` | `RESET_PASSWORD` | `PASSWORD_CHANGED`. O link leva o token (vida curta, uso único); nunca senha ou hash, e o link nunca vai para o log. Chave de idempotência do e-mail: `auth/{eventId}`.
+Os e-mails de auth saem pelo evento `AuthEmailEvent` (exchange `auth.emails`, fila `auth.emails.notification`, com retentativas e DLQ como em `order.events`), publicado depois do commit: `{ eventId, type, to, link, expiresAt, occurredAt }`, com `type` = `ADMIN_INVITE` | `VERIFY_EMAIL` | `RESET_PASSWORD` | `PASSWORD_CHANGED` | `STOCK_ALERT` (Fase 4, para cada admin ativo, link para `/admin/chaves`), e `details` opcional (`STOCK_ALERT`: `orderReference`, `missing`). O link leva o token (vida curta, uso único); nunca senha ou hash, e o link nunca vai para o log. Chave de idempotência do e-mail: `auth/{eventId}`.
 
 ### 5.4 Política de senha
 
@@ -178,38 +181,41 @@ Mínimo 8, máximo 16; pelo menos 1 minúscula (`a-z`), 1 maiúscula (`A-Z`), 1 
 
 Prefixo `/api/admin/auth`. Públicos (permitAll): `login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `accept-invite`, `verify-email`, `resend-verification`. Demais: Bearer.
 
-| Método | Rota                     | Corpo                              | Resposta                                                      |
-| ------ | ------------------------ | ---------------------------------- | ------------------------------------------------------------- |
-| POST   | `/login`                 | `{ email, password }`              | `200 { accessToken, refreshToken, accessTokenExpiresIn, refreshTokenExpiresIn }`    |
-| POST   | `/refresh`               | `{ refreshToken }`                 | `200` (mesmo corpo do login)                                  |
-| POST   | `/logout`                | `{ refreshToken }`                 | `204` (revoga a família deste dispositivo)                    |
-| POST   | `/logout-all`            | —                                  | `204` (revoga todas as famílias + `tokens_valid_after = now`) |
-| GET    | `/me`                    | —                                  | `200 { id, email, role, emailVerified, lastLoginAt }`         |
-| POST   | `/verify-email`          | `{ token }`                        | `204`                                                         |
-| POST   | `/resend-verification`   | `{ email }`                        | `204` sempre                                                  |
-| POST   | `/forgot-password`       | `{ email }`                        | `204` sempre                                                  |
-| POST   | `/reset-password`        | `{ token, newPassword }`           | `204`                                                         |
-| POST   | `/accept-invite`         | `{ token, newPassword }`           | `204` (define senha + `email_verified_at`)                    |
-| POST   | `/change-password`       | `{ currentPassword, newPassword }` | `200` com **novo par de tokens** da sessão atual              |
-| POST   | `/api/admin/invitations` | `{ email }`                        | `201` (só `SUPER_ADMIN`; convidado é `ADMIN`)                |
+| Método | Rota                     | Corpo                              | Resposta                                                                         |
+| ------ | ------------------------ | ---------------------------------- | -------------------------------------------------------------------------------- |
+| POST   | `/login`                 | `{ email, password }`              | `200 { accessToken, refreshToken, accessTokenExpiresIn, refreshTokenExpiresIn }` |
+| POST   | `/refresh`               | `{ refreshToken }`                 | `200` (mesmo corpo do login)                                                     |
+| POST   | `/logout`                | `{ refreshToken }`                 | `204` (revoga a família deste dispositivo)                                       |
+| POST   | `/logout-all`            | —                                  | `204` (revoga todas as famílias + `tokens_valid_after = now`)                    |
+| GET    | `/me`                    | —                                  | `200 { id, email, role, emailVerified, lastLoginAt }`                            |
+| POST   | `/verify-email`          | `{ token }`                        | `204`                                                                            |
+| POST   | `/resend-verification`   | `{ email }`                        | `204` sempre                                                                     |
+| POST   | `/forgot-password`       | `{ email }`                        | `204` sempre                                                                     |
+| POST   | `/reset-password`        | `{ token, newPassword }`           | `204`                                                                            |
+| POST   | `/accept-invite`         | `{ token, newPassword }`           | `204` (define senha + `email_verified_at`)                                       |
+| POST   | `/change-password`       | `{ currentPassword, newPassword }` | `200` com **novo par de tokens** da sessão atual                                 |
+| POST   | `/api/admin/invitations` | `{ email }`                        | `201` (só `SUPER_ADMIN`; convidado é `ADMIN`)                                    |
 
 Trocar ou redefinir senha: atualiza `tokens_valid_after`, revoga **todos** os refresh tokens do usuário e dispara o e-mail "sua senha foi alterada". Na troca de senha, o store devolve um par novo para a sessão atual não cair (as outras caem).
 
 ### 6.6 Códigos de erro
 
-| `code`                     | Status | Quando                                                                                                         |
-| -------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
-| `INVALID_CREDENTIALS`      | 401    | Login recusado (qualquer motivo)                                                                               |
-| `TOKEN_EXPIRED`            | 401    | Access token com assinatura válida, mas vencido (entry point customizado: o padrão do Spring não manda `code`) |
-| `TOKEN_INVALID`            | 401    | Sem token, assinatura/`iss`/`aud` inválidos                                                                    |
-| `TOKEN_REVOKED`            | 401    | `iat < tokens_valid_after` ou usuário desabilitado                                                             |
-| `REFRESH_REUSE_DETECTED`   | 401    | Reuso de refresh fora da janela (família revogada)                                                             |
-| `REFRESH_TOKEN_INVALID`    | 401    | Refresh desconhecido, vencido ou revogado                                                                      |
-| `INVALID_TOKEN`            | 400    | Token de uso único inválido, vencido ou já usado                                                               |
-| `INVALID_CURRENT_PASSWORD` | 400    | Troca de senha com a senha atual errada                                                                        |
-| `VALIDATION_FAILED`        | 400    | Bean Validation (inclui política de senha), com `errors`                                                       |
-| `RATE_LIMITED`             | 429    | Rate limit                                                                                                     |
-| `EMAIL_TAKEN`              | 409    | Convite para e-mail já cadastrado                                                                              |
+| `code`                      | Status | Quando                                                                                                         |
+| --------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
+| `INVALID_CREDENTIALS`       | 401    | Login recusado (qualquer motivo)                                                                               |
+| `TOKEN_EXPIRED`             | 401    | Access token com assinatura válida, mas vencido (entry point customizado: o padrão do Spring não manda `code`) |
+| `TOKEN_INVALID`             | 401    | Sem token, assinatura/`iss`/`aud` inválidos                                                                    |
+| `TOKEN_REVOKED`             | 401    | `iat < tokens_valid_after` ou usuário desabilitado                                                             |
+| `REFRESH_REUSE_DETECTED`    | 401    | Reuso de refresh fora da janela (família revogada)                                                             |
+| `REFRESH_TOKEN_INVALID`     | 401    | Refresh desconhecido, vencido ou revogado                                                                      |
+| `INVALID_TOKEN`             | 400    | Token de uso único inválido, vencido ou já usado                                                               |
+| `INVALID_CURRENT_PASSWORD`  | 400    | Troca de senha com a senha atual errada                                                                        |
+| `VALIDATION_FAILED`         | 400    | Bean Validation (inclui política de senha), com `errors`                                                       |
+| `RATE_LIMITED`              | 429    | Rate limit                                                                                                     |
+| `EMAIL_TAKEN`               | 409    | Convite para e-mail já cadastrado                                                                              |
+| `OUT_OF_STOCK`              | 409    | Carrinho ou checkout com produto sem chave disponível                                                          |
+| `LICENSE_KEY_NOT_REVOCABLE` | 409    | Revogar chave que não está `AVAILABLE`                                                                         |
+| `IMPORT_CONFLICT`           | 409    | Importação concorrente inseriu a mesma chave no mesmo produto (repetir a importação)                           |
 
 ### 6.7 Autorização (regra 401/404)
 
@@ -261,6 +267,7 @@ Trocar ou redefinir senha: atualiza `tokens_valid_after`, revoga **todos** os re
 | `/admin/conta`                                 | Trocar senha (senha atual + nova)              |
 | `/admin/produtos`, `/novo`, `/[id]/editar`     | Produtos (§8.1)                                |
 | `/admin/vendas`, `/[id]`                       | Vendas (§8.2)                                  |
+| `/admin/chaves?produto=&status=&pagina=`       | Chaves de licença (§8.4)                       |
 
 Estados de loading, vazio e erro em toda tela de dados; filtros e página na URL.
 
@@ -287,8 +294,41 @@ Estados de loading, vazio e erro em toda tela de dados; filtros e página na URL
 
 `{ content, page, size, totalElements, totalPages }` (`PageResponse`).
 
+### 8.4 Chaves de licença (Fase 4)
+
+**Tabela `license_keys`** (V10, recriada): `id`, `product_id`, `key_ciphertext`, `key_nonce` (12 bytes, único), `key_fingerprint`, `key_last4`, `status` (`AVAILABLE` | `RESERVED` | `DELIVERED` | `REVOKED`), `order_item_id`, `unit_index`, `created_at`, `created_by` (usuário, `ON DELETE SET NULL`), `reserved_at`, `delivered_at`, `revoked_at`. Únicos: `(product_id, key_fingerprint)` e `(order_item_id, unit_index)`. Índice parcial das `AVAILABLE` por `(product_id, created_at)`.
+
+- **Criptografia:** AES/GCM/NoPadding, chave de 256 bits (`LICENSE_KEY_ENCRYPTION_KEY`), nonce aleatório de 12 bytes por chave, tag de 128 bits junto do ciphertext, **AAD = id da chave** (UUID em texto). O id é gerado antes de cifrar.
+- **Fingerprint:** HMAC-SHA256 (hex) da chave com `LICENSE_KEY_FINGERPRINT_SECRET`. Duplicata = mesmo fingerprint no mesmo produto, **em qualquer status** (uma chave revogada não volta).
+- **Mascaramento:** `••••` + `key_last4`. A chave completa nunca volta ao navegador; o store só cifra (decifrar é só no notification-service).
+- **Uma chave por unidade:** `order_item_id` sozinho não é único (um item com quantidade 2 recebe 2 chaves); a idempotência é `(order_item_id, unit_index)`, `unit_index` de 1 a `quantity`. _(Divergência declarada do pedido "order_item_id único".)_
+
+**Endpoints** `/api/admin/license-keys` (ADMIN, regra 401/404, Swagger):
+
+| Método | Rota                              | O que faz                                                                                                     |
+| ------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| GET    | `?productId=&status=&page=&size=` | Chaves do produto, mascaradas, mais novas primeiro, com status e pedido (id + código)                         |
+| GET    | `/stock`                          | Por produto não excluído: `available`, `reserved`, `delivered`, `revoked`                                     |
+| POST   | `/import`                         | `{ productId, content }` → `{ imported, duplicates, invalid, duplicateLines, invalidLines, ordersFulfilled }` |
+| POST   | `/{id}/revoke`                    | `AVAILABLE → REVOKED`; outro status → `409 LICENSE_KEY_NOT_REVOCABLE`                                         |
+
+- **Importação:** uma chave por linha ou CSV (primeira coluna; aspas e BOM tratados; cabeçalho na linha 1 ignorado). Válida = 5–200 caracteres ASCII visíveis sem espaço. Máx. 10.000 linhas e 1 MB. Até 50 números de linha por lista na resposta. Produto excluído/inexistente → 404. Depois de importar, atende os pedidos `AWAITING_STOCK`.
+
+**Alocação** (no consumo de `payment.events` `APPROVED`, na transação que confirma o pagamento, com o pedido travado `FOR UPDATE`):
+
+1. Trava as linhas dos produtos do pedido que ainda têm unidade sem chave (`FOR UPDATE`, em ordem de id): alocações do **mesmo produto** rodam uma de cada vez, então "tem estoque?" tem resposta exata. Depois, para cada item, trava as `AVAILABLE` mais antigas (`ORDER BY created_at, id ... FOR UPDATE SKIP LOCKED LIMIT n`). Ordem fixa dos locks: pedido → produtos → chaves.
+2. Faltou para qualquer item → nenhuma reserva, pedido `AWAITING_STOCK`, e-mail "estamos preparando" ao cliente e `STOCK_ALERT` a todos os admins ativos.
+3. Tudo disponível → `RESERVED` (`order_item_id`, `unit_index`, `reserved_at`), pedido `PAID`, evento v2 com as chaves cifradas.
+4. Reprocessar (webhook repetido, mensagem reentregue) não aloca de novo: pedido já confirmado é ignorado, e o banco recusa uma segunda chave para a mesma unidade.
+
+**AWAITING_STOCK:** atendido automaticamente depois de cada importação e por um job a cada 5 min (ShedLock `awaiting-stock`), em ordem de `paid_at`, uma transação por pedido; um pedido que ainda não cabe não bloqueia os outros. Pedido estornado enquanto espera não é atendido.
+
+**Entrega** (`order.events`, `OrderStatusChangedEvent` **v2**): `{ schemaVersion: 2, orderId, publicToken, status, payerEmail, total, licensesIssued, items: [{ orderItemId, title, quantity }], licenses: [{ licenseKeyId, orderItemId, productId, title, unitIndex, algorithm: "AES-256-GCM", ciphertext, nonce }], occurredAt }` (base64). `licenses` só em `PAID`. O notification-service decifra, envia (`order-paid/{orderId}`) e chama `POST /internal/orders/{orderId}/licenses/delivered` `{ licenseKeyIds }` → `RESERVED → DELIVERED` (idempotente, só chaves do pedido). Falha no envio = não marca entregue (retry). Chave que não decifra = retry e DLQ. Evento v1 ou sem chaves = e-mail "estamos preparando". Versão maior que 2 = DLQ (não adivinha campos). O e-mail com chaves nunca é logado, nem em `development`.
+
+**Fora do escopo:** reenvio de chaves pelo painel, rotação de `LICENSE_KEY_ENCRYPTION_KEY`, revogar chaves de pedido estornado.
+
 ---
 
 ## 9. Fora do escopo atual
 
-Despublicar produto, cancelar venda, cadastro e gestão de chaves de licença no painel (Fase 4), gestão de usuários além do convite.
+Despublicar produto, cancelar venda, reenvio de chaves pelo painel, rotação da chave de criptografia, gestão de usuários além do convite.

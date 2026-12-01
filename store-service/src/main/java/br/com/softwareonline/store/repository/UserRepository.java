@@ -18,6 +18,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     boolean existsByRole(UserRole role);
 
+    /** Admins that can receive operational e-mails (stock alert): enabled, with password and verified e-mail. */
+    @Query("select u from User u where u.enabled = true and u.passwordHash is not null and u.emailVerifiedAt is not null")
+    java.util.List<User> findActiveAdmins();
+
     /** There is at most one SUPER_ADMIN (unique partial index uq_users_single_super_admin). */
     Optional<User> findFirstByRole(UserRole role);
 

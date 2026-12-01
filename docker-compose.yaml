@@ -18,6 +18,8 @@ services:
       BFF_API_KEY: ${BFF_API_KEY}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
+      LICENSE_KEY_ENCRYPTION_KEY: ${LICENSE_KEY_ENCRYPTION_KEY}
+      LICENSE_KEY_FINGERPRINT_SECRET: ${LICENSE_KEY_FINGERPRINT_SECRET}
       PAYMENT_URL: http://payment:8080 # porta DO CONTÊINER (a 8081 é só a porta publicada no host)
     secrets: [JWT_PRIVATE_KEY, JWT_PUBLIC_KEY]
     ports: # (OPTIONAL)
@@ -68,6 +70,7 @@ services:
       STORE_URL: http://store:8080
       RESEND_API_KEY: ${RESEND_API_KEY}
       MAIL_FROM: ${MAIL_FROM}
+      LICENSE_KEY_ENCRYPTION_KEY: ${LICENSE_KEY_ENCRYPTION_KEY} # a MESMA do store: decifra as chaves para o e-mail
     ports: # (OPTIONAL)
       - "127.0.0.1:8082:8080" # HOST:CONTAINER
     depends_on:

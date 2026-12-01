@@ -10,6 +10,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  busyLabel = "Excluindo…",
   busy,
   error,
   onConfirm,
@@ -19,6 +20,7 @@ export function ConfirmDialog({
   title: string;
   children: React.ReactNode;
   confirmLabel: string;
+  busyLabel?: string;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
@@ -60,7 +62,7 @@ export function ConfirmDialog({
           disabled={busy}
           className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
         >
-          {busy ? "Excluindo…" : confirmLabel}
+          {busy ? busyLabel : confirmLabel}
         </button>
       </div>
     </dialog>

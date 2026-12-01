@@ -7,6 +7,8 @@ export type Product = {
   description: string | null;
   price: number;
   imageUrl: string | null;
+  // false = no license key in stock: it can't be added to the cart (SPEC §8.4)
+  available: boolean;
 };
 
 export type CartItem = {
@@ -17,7 +19,7 @@ export type CartItem = {
   unitPrice: number;
   quantity: number;
   subtotal: number;
-  // false = product deleted or taken off the catalog after it entered the cart: checkout is refused
+  // false = product deleted, taken off the catalog or out of license keys: checkout is refused
   available: boolean;
 };
 
@@ -36,7 +38,12 @@ export type CheckoutResponse = {
   checkoutUrl: string;
 };
 
-export type OrderStatus = "PENDING_PAYMENT" | "PAID" | "REFUNDED";
+// AWAITING_STOCK = paid, but the license key is not in stock yet: sent by e-mail as soon as it arrives
+export type OrderStatus =
+  | "PENDING_PAYMENT"
+  | "AWAITING_STOCK"
+  | "PAID"
+  | "REFUNDED";
 
 export type OrderItem = {
   productId: string;

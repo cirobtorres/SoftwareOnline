@@ -79,6 +79,13 @@ security:
       email: ${BOOTSTRAP_ADMIN_EMAIL:}
       password: ${BOOTSTRAP_ADMIN_PASSWORD:}
 
+# Chaves de licença (SPEC §8.4). Gere cada uma com: openssl rand -base64 32
+licenses:
+  # AES-256-GCM (32 bytes em base64). A MESMA no notification-service, o único que decifra
+  encryption-key: ${LICENSE_KEY_ENCRYPTION_KEY:}
+  # HMAC-SHA256 da detecção de duplicadas (>= 32 bytes em base64). Só o store
+  fingerprint-secret: ${LICENSE_KEY_FINGERPRINT_SECRET:}
+
 integration:
   # Em Docker o nome do serviço resolve (payment:8080); rodando no IntelliJ, use SERVER_PORT=8081 no payment
   payment-url: ${PAYMENT_URL:http://localhost:8081}

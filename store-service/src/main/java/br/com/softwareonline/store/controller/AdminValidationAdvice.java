@@ -22,7 +22,8 @@ import java.util.Map;
         AdminProductController.class,
         AdminOrderController.class,
         AuthController.class,
-        InvitationController.class
+        InvitationController.class,
+        AdminLicenseKeyController.class
 })
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AdminValidationAdvice {

@@ -20,8 +20,8 @@ Marketplace de licenças de software: o cliente escolhe o produto, paga pelo Mer
    │ cobrança · webhook · status    ├──────┘        ┌── notification-service ──┐
    └───────┬────────────────▲───────┘               │ e-mails (Resend)        │
            │ cria checkout  │ webhook               └───────────┬─────────────┘
-           ▼                │                                   │ GET /internal/orders/{id}/licenses
-       Mercado Pago ────────┘                                   └──► store-service (busca as chaves)
+           ▼                │                                   │ POST /internal/orders/{id}/licenses/delivered
+       Mercado Pago ────────┘                                   └──► store-service (chaves entregues)
 ```
 
 | Serviço                | Porta no host (Docker) | Banco                | Papel                                                  |
@@ -41,8 +41,8 @@ Marketplace de licenças de software: o cliente escolhe o produto, paga pelo Mer
 3. O `payment-service` busca os itens e preços **no store** (nunca confia no que o front mandou), cria a preferência no Mercado Pago e devolve o `checkoutUrl`.
 4. O cliente paga no Mercado Pago. O Mercado Pago avisa o `payment-service` pelo **webhook**.
 5. O `payment-service` consulta o pagamento na API do Mercado Pago (fonte da verdade) e publica o evento `payment.events`.
-6. O `store-service` consome o evento: se o status é `APPROVED` e o valor bate com o total do pedido, marca `PAID`, **reserva as chaves** e publica `order.events`.
-7. O `notification-service` consome `order.events`, busca as chaves no store e envia o e-mail de confirmação.
+6. O `store-service` consome o evento: se o status é `APPROVED` e o valor bate com o total do pedido, **reserva uma chave por unidade** e marca `PAID` (ou `AWAITING_STOCK`, se faltar chave). Publica `order.events` com as chaves **cifradas**.
+7. O `notification-service` consome `order.events`, decifra as chaves só para montar o e-mail, envia e avisa o store, que marca as chaves como `DELIVERED`.
 
 ---
 
@@ -91,47 +91,68 @@ O conteúdo de `secrets/JWT_PUBLIC_KEY` também vai em `JWT_PUBLIC_KEY` do `web/
 
 Exigem o header `X-Internal-Api-Key` (ver [Chamadas entre serviços](#chamadas-entre-serviços)).
 
-| Método | Rota                                  | Quem usa             | O que devolve                                                  |
-| ------ | ------------------------------------- | -------------------- | -------------------------------------------------------------- |
-| GET    | `/internal/orders/{orderId}`          | payment-service      | Itens, preços e e-mail do pedido (o que cobrar)                |
-| GET    | `/internal/orders/{orderId}/licenses` | notification-service | Chaves de licença do pedido. `409` se o pedido não está `PAID` |
+| Método | Rota                                            | Quem usa             | O que devolve                                                                                        |
+| ------ | ----------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| GET    | `/internal/orders/{orderId}`                    | payment-service      | Itens, preços e e-mail do pedido (o que cobrar)                                                      |
+| POST   | `/internal/orders/{orderId}/licenses/delivered` | notification-service | `{ "licenseKeyIds": [...] }` depois do e-mail enviado: `RESERVED` → `DELIVERED` (idempotente), `204` |
 
 ### Banco de dados (Flyway)
 
-| Migration | Tabelas                                                              |
-| --------- | -------------------------------------------------------------------- |
-| `V1`      | `products`                                                           |
-| `V2`      | `carts`, `cart_items`                                                |
-| `V3`      | `orders`, `order_items` (nome e preço copiados no momento da compra) |
-| `V4`      | `license_keys` (estoque de chaves)                                   |
+| Migration | Tabelas                                                                       |
+| --------- | ----------------------------------------------------------------------------- |
+| `V1`      | `products`                                                                    |
+| `V2`      | `carts`, `cart_items`                                                         |
+| `V3`      | `orders`, `order_items` (nome e preço copiados no momento da compra)          |
+| `V4`      | `license_keys` (estoque de chaves, versão em texto puro)                      |
+| `V5`–`V9` | `users`, `refresh_tokens`, `one_time_tokens`, `shedlock`, papel `SUPER_ADMIN` |
+| `V10`     | `license_keys` recriada **cifrada** + status `AWAITING_STOCK` em `orders`     |
 
-Em `development`, `db/seed/R__seed_sample_products.sql` carrega 4 produtos de exemplo e 5 chaves **fictícias** de cada. Em produção essa pasta não é carregada.
+Em `development`, `db/seed/R__seed_sample_products.sql` carrega 4 produtos de exemplo, **sem chaves**: importe-as em `/admin/chaves`. Em produção essa pasta não é carregada.
 
 ### Estoque de chaves de licença
 
-Uma chave está disponível enquanto `license_keys.order_item_id` é nulo. Quando o pedido é pago, o store reserva uma chave por unidade comprada, dentro da mesma transação que marca o pedido como `PAID`. Duas compras simultâneas nunca recebem a mesma chave (`FOR UPDATE SKIP LOCKED`).
+As chaves são **segredos** e precisam poder ser reenviadas, então ficam cifradas de forma reversível:
 
-- **Sem estoque:** se faltar chave para qualquer item, **nenhuma** é reservada, o pedido fica `PAID` e o evento sai com `licensesIssued = false`. O cliente recebe o e-mail "estamos preparando sua licença" e o operador precisa repor o estoque (ver abaixo).
+- **AES-256-GCM**, com nonce aleatório de 12 bytes **único por chave** e o id da chave como dado autenticado (uma cifra copiada para outra linha não abre). Chave em `LICENSE_KEY_ENCRYPTION_KEY`.
+- **Duplicatas sem decifrar:** `key_fingerprint` = HMAC-SHA256 da chave com `LICENSE_KEY_FINGERPRINT_SECRET`, único por produto.
+- **Nunca em texto puro** no log, no navegador ou nos eventos. O painel mostra só `••••` + os 4 últimos caracteres. Só o `notification-service` decifra, na hora de montar o e-mail.
+
+Gere os dois segredos uma vez e guarde no `.env` (fora do git):
+
+```bash
+openssl rand -base64 32   # LICENSE_KEY_ENCRYPTION_KEY (a mesma no store e no notification)
+openssl rand -base64 32   # LICENSE_KEY_FINGERPRINT_SECRET (só no store)
+```
+
+No PowerShell 7 sem openssl: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. **Não troque** `LICENSE_KEY_ENCRYPTION_KEY` depois de importar chaves: as guardadas deixam de abrir (ainda não há rotação). Sem os dois, store e notification não sobem.
+
+Status de uma chave: `AVAILABLE` → `RESERVED` (pagamento confirmado) → `DELIVERED` (e-mail enviado). `AVAILABLE` → `REVOKED` pelo painel.
+
+- **Importação** (`/admin/chaves`): cole uma chave por linha ou envie um CSV (chave na primeira coluna; cabeçalho na linha 1 é ignorado). Resposta: "X importadas, Y duplicadas, Z inválidas", com o número das linhas. Válida = 5 a 200 caracteres ASCII visíveis, sem espaços. Duplicada = repetida no lote ou já existente no produto, em qualquer status. Até 10.000 linhas (1 MB) por vez.
+- **Alocação:** quando o pagamento é confirmado, o store reserva **uma chave por unidade comprada** (`SELECT ... FOR UPDATE SKIP LOCKED` na chave `AVAILABLE` mais antiga), na mesma transação que muda o status do pedido. Duas compras simultâneas nunca recebem a mesma chave.
+- **Idempotente:** `(order_item_id, unit_index)` é único no banco. Webhook repetido ou mensagem reprocessada nunca alocam uma segunda chave para a mesma unidade.
+- **Sem estoque:** o pedido vai para `AWAITING_STOCK`, **nenhuma** chave é reservada (tudo ou nada), o cliente recebe "estamos preparando sua licença" e todos os admins recebem um alerta por e-mail. Ao importar chaves, os pedidos à espera são atendidos automaticamente, na ordem do pagamento (também a cada 5 minutos, por um job).
+- **Catálogo:** produto sem chave `AVAILABLE` aparece como "Indisponível", não entra no carrinho e o checkout recusa (`409 OUT_OF_STOCK`).
 - **Estorno:** o pedido vira `REFUNDED`, mas as chaves já entregues **não são revogadas** (depende de cada fornecedor).
 
-Cadastrar chaves em produção (ainda não existe endpoint admin):
+Endpoints admin (`ADMIN`; Swagger em `/swagger-ui.html` no `development`):
 
-```sql
-INSERT INTO license_keys (id, product_id, key_value, created_at)
-SELECT gen_random_uuid(), p.id, k.license, now()
-FROM products p,
-     (VALUES ('AAAAA-BBBBB-CCCCC'), ('DDDDD-EEEEE-FFFFF')) AS k(license)
-WHERE p.slug = 'autocad';
-```
+| Método | Rota                                                     | O que faz                                                      |
+| ------ | -------------------------------------------------------- | -------------------------------------------------------------- |
+| GET    | `/api/admin/license-keys?productId=&status=&page=&size=` | Chaves do produto, **mascaradas**, com status e pedido         |
+| GET    | `/api/admin/license-keys/stock`                          | Chaves por status de cada produto                              |
+| POST   | `/api/admin/license-keys/import`                         | `{ "productId", "content" }` → contagens e linhas com problema |
+| POST   | `/api/admin/license-keys/{id}/revoke`                    | `AVAILABLE` → `REVOKED` (`409` em outro status)                |
 
 ### Eventos
 
 | Direção | Exchange                                       | Evento                                                                                   |
 | ------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Consome | `payment.events` (fila `payment.events.store`) | `PaymentStatusChangedEvent`: `APPROVED` → `PAID`; `REFUNDED`/`CHARGED_BACK` → `REFUNDED` |
-| Publica | `order.events`                                 | `OrderStatusChangedEvent` quando o pedido vira `PAID` ou `REFUNDED`                      |
+| Publica | `order.events`                                 | `OrderStatusChangedEvent` v2 quando o pedido vira `AWAITING_STOCK`, `PAID` ou `REFUNDED` |
+| Publica | `auth.emails`                                  | `AuthEmailEvent`: convites, senhas e `STOCK_ALERT` para os admins                        |
 
-O evento `order.events` **nunca leva a chave da licença**: só ids, e-mail, total e títulos. As chaves viajam apenas pela chamada interna autenticada.
+O `OrderStatusChangedEvent` tem `schemaVersion: 2`. Em `PAID`, `licenses` traz uma chave por unidade **cifrada** (`algorithm: "AES-256-GCM"`, `ciphertext` e `nonce` em base64): nunca em texto puro. Quem não tem `LICENSE_KEY_ENCRYPTION_KEY` não lê nada.
 
 ---
 
@@ -196,14 +217,16 @@ Envia os e-mails ao cliente. Não tem banco nem endpoints de negócio: só reage
 
 Consome `order.events` (fila `order.events.notification`) e decide o e-mail pelo status do evento:
 
-| Evento                              | E-mail enviado                                                          |
-| ----------------------------------- | ----------------------------------------------------------------------- |
-| `PAID` com `licensesIssued = true`  | **Pagamento confirmado com as chaves de licença** (o principal)         |
-| `PAID` com `licensesIssued = false` | "Pagamento confirmado, estamos preparando sua licença" (faltou estoque) |
-| `REFUNDED`                          | "Pedido estornado"                                                      |
-| outros                              | nenhum                                                                  |
+| Evento                     | E-mail enviado                                                          |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `PAID` (v2, com as chaves) | **Pagamento confirmado com as chaves de licença** (o principal)         |
+| `AWAITING_STOCK`           | "Pagamento confirmado, estamos preparando sua licença" (faltou estoque) |
+| `REFUNDED`                 | "Pedido estornado"                                                      |
+| outros                     | nenhum                                                                  |
 
-Para o e-mail principal, ele busca as chaves em `GET /internal/orders/{orderId}/licenses` no store. As chaves não passam pelo RabbitMQ. Se o store devolver menos chaves do que o pedido tem, **nenhuma chave parcial é enviada**: sai o e-mail "estamos preparando". Se o pedido já não estiver pago (`409`) ou não existir (`404`), nada é enviado.
+Para o e-mail principal, ele decifra as chaves do evento (só em memória), envia o e-mail e depois chama `POST /internal/orders/{orderId}/licenses/delivered`. Se o envio falhar, as chaves **não** são marcadas como entregues e o evento é reprocessado. Se uma chave não decifrar (`LICENSE_KEY_ENCRYPTION_KEY` diferente da do store), nada é enviado e a mensagem acaba na DLQ. Se o evento não tiver uma chave por unidade, **nenhuma chave parcial é enviada**: sai o e-mail "estamos preparando". Eventos v1 antigos (sem chaves) também recebem o "estamos preparando".
+
+Ele também envia os e-mails da área admin (`auth.emails`), incluindo o alerta `STOCK_ALERT` de pedido sem chave.
 
 Todo e-mail tem versão HTML e texto simples, e um link `DOMAIN/pedido?token=...` para o cliente acompanhar o pedido. Títulos e chaves passam por escape de HTML antes de entrar no e-mail.
 
@@ -221,8 +244,9 @@ Todo e-mail tem versão HTML e texto simples, e um link `DOMAIN/pedido?token=...
 | `MAIL_FROM`                     | Remetente, ex.: `Software Online <no-reply@seudominio.com>`. Em produção precisa ser de um **domínio verificado** no Resend; o remetente de teste `onboarding@resend.dev` só entrega para o e-mail da própria conta |
 | `DOMAIN`                        | URL do front, usada no link "Ver pedido"                                                                                                                                                                            |
 | `STORE_URL`, `INTERNAL_API_KEY` | Chamada ao store (ver [Chamadas entre serviços](#chamadas-entre-serviços))                                                                                                                                          |
+| `LICENSE_KEY_ENCRYPTION_KEY`    | A **mesma** do store: decifra as chaves para o e-mail. Obrigatória (o serviço não sobe sem ela)                                                                                                                     |
 
-**Sem Resend em desenvolvimento:** com `PROFILE_ACTIVE=development` e `RESEND_API_KEY` vazia, o e-mail **não é enviado**: aparece inteiro no log do serviço. Dá para testar o fluxo completo sem conta no Resend.
+**Sem Resend em desenvolvimento:** com `PROFILE_ACTIVE=development` e `RESEND_API_KEY` vazia, o e-mail **não é enviado**: aparece no log do serviço. O e-mail com chaves de licença aparece **sem o corpo** (as chaves nunca vão para o log); para vê-las, use uma conta de teste do Resend.
 
 ---
 
@@ -249,7 +273,7 @@ Três variáveis ligam os serviços entre si:
 
 ## Como rodar
 
-1. Copie `.env.example` para `.env` e preencha (gere o `INTERNAL_API_KEY`).
+1. Copie `.env.example` para `.env` e preencha (gere o `INTERNAL_API_KEY`, o `LICENSE_KEY_ENCRYPTION_KEY` e o `LICENSE_KEY_FINGERPRINT_SECRET`).
 2. **Docker Compose:** `docker compose up --build`. Se mudar o schema do Postgres ou criar bancos novos, `docker compose down -v` recria tudo (apaga os dados).
 3. **IntelliJ (sem Docker):** o store usa a 8080; suba o payment com `SERVER_PORT=8081` e o notification com `SERVER_PORT=8082`. Os `application.yaml` já apontam para `localhost` por padrão.
 4. **Web:** `cd web && npm install && npm run dev` (porta 3000).
@@ -261,10 +285,11 @@ Três variáveis ligam os serviços entre si:
 | ---------------- | -------------------------------------- | --------------------- |
 | `payment.events` | `payment.events.store`                 | payment → store       |
 | `order.events`   | `order.events.notification` (+ `.dlq`) | store → notification  |
+| `auth.emails`    | `auth.emails.notification` (+ `.dlq`)  | store → notification  |
 
 ## Limitações conhecidas
 
 - **Sem outbox:** os eventos são publicados depois do commit. Se o RabbitMQ estiver fora do ar nesse instante, o evento se perde (ex.: pedido `PAID` sem e-mail). A solução é o padrão _transactional outbox_.
-- **Chaves em texto puro** na tabela `license_keys` (sem criptografia em repouso).
-- **Sem painel admin:** produtos e chaves entram por SQL.
-- **Sem reenvio manual** de e-mail e sem expiração de pedidos `PENDING_PAYMENT` abandonados.
+- **Sem rotação** de `LICENSE_KEY_ENCRYPTION_KEY`: trocar a chave exige recifrar o estoque (não implementado).
+- **Sem reenvio manual** das chaves pelo painel e sem expiração de pedidos `PENDING_PAYMENT` abandonados.
+- **Estorno não revoga** as chaves já entregues.

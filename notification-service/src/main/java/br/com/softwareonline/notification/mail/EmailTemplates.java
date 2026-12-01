@@ -1,9 +1,9 @@
 package br.com.softwareonline.notification.mail;
 
 import br.com.softwareonline.notification.config.NotificationProperties;
-import br.com.softwareonline.notification.dto.OrderLicenses;
 import br.com.softwareonline.notification.event.AuthEmailEvent;
 import br.com.softwareonline.notification.event.OrderStatusChangedEvent;
+import br.com.softwareonline.notification.license.DeliveredLicense;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -40,8 +42,11 @@ public class EmailTemplates {
         this.properties = properties;
     }
 
-    /** Payment confirmed and every unit has its license key. */
-    public Email orderPaidWithLicenses(OrderStatusChangedEvent event, OrderLicenses licenses) {
+    /**
+     * Payment confirmed and every unit has its license key. The keys arrive already decrypted
+     * (only in memory): the Email is marked secret, so its body is never logged.
+     */
+    public Email orderPaidWithLicenses(OrderStatusChangedEvent event, List<DeliveredLicense> licenses) {
         String ref = shortRef(event);
         String total = money(event.total());
         String url = orderUrl(event);
@@ -54,17 +59,21 @@ public class EmailTemplates {
         text.append("Recebemos a confirmação do pagamento do pedido #").append(ref)
                 .append(", no valor de ").append(total).append(".\n\nSuas chaves de licença:\n");
 
-        for (OrderLicenses.Item item : licenses.items()) {
+        for (OrderStatusChangedEvent.Item item : event.itemsOrEmpty()) {
+            List<DeliveredLicense> keys = licenses.stream()
+                    .filter(license -> item.orderItemId() != null && item.orderItemId().equals(license.orderItemId()))
+                    .sorted(Comparator.comparingInt(DeliveredLicense::unitIndex))
+                    .toList();
             String label = item.quantity() > 1 ? item.title() + " (" + item.quantity() + " licenças)" : item.title();
             html.append("<p style=\"margin:20px 0 6px 0;font-weight:bold;\">").append(esc(label)).append("</p>");
             text.append("\n").append(label).append("\n");
 
-            for (String key : item.keys()) {
+            for (DeliveredLicense license : keys) {
                 html.append("<div style=\"background:#F3F5F9;border:1px solid ").append(LINE)
                         .append(";border-radius:8px;padding:10px 12px;margin:4px 0;font-family:Consolas,'Courier New',monospace;")
                         .append("font-size:15px;letter-spacing:0.5px;word-break:break-all;\">")
-                        .append(esc(key)).append("</div>");
-                text.append("  ").append(key).append("\n");
+                        .append(esc(license.key())).append("</div>");
+                text.append("  ").append(license.key()).append("\n");
             }
         }
 
@@ -77,7 +86,8 @@ public class EmailTemplates {
                 "Pagamento confirmado: suas chaves de licença (pedido #" + ref + ")",
                 layout("Pagamento confirmado", "Pagamento confirmado", html.toString()),
                 text.toString(),
-                "order-paid/" + event.orderId());
+                "order-paid/" + event.orderId(),
+                true);
     }
 
     /** Payment confirmed, but the keys are not ready (out of stock): do not leave the customer in the dark. */
@@ -167,6 +177,23 @@ public class EmailTemplates {
                     "A senha da sua conta no painel da Software Online foi alterada, e as sessões abertas foram encerradas.\n\n"
                             + "Se não foi você, redefina a senha agora pela opção \"Esqueci minha senha\" na tela de login "
                             + "e avise os outros administradores.\n");
+            case "STOCK_ALERT" -> {
+                String reference = event.detail("orderReference") == null ? "" : event.detail("orderReference");
+                String missing = event.detail("missing") == null ? "" : event.detail("missing");
+                yield auth(event,
+                        "Pedido #" + reference + " aguardando chaves de licença",
+                        "Estoque de chaves esgotado",
+                        p("O pagamento do pedido <b>#" + esc(reference) + "</b> foi confirmado, mas faltam chaves de licença "
+                                + "para entregá-lo.")
+                                + p("Faltando: <b>" + esc(missing) + "</b>.")
+                                + p("Importe novas chaves do produto: o pedido é atendido automaticamente, e o cliente recebe "
+                                + "as chaves por e-mail.")
+                                + button("Importar chaves", event.link()),
+                        "O pagamento do pedido #" + reference + " foi confirmado, mas faltam chaves de licença para entregá-lo.\n\n"
+                                + "Faltando: " + missing + ".\n\n"
+                                + "Importe novas chaves do produto: o pedido é atendido automaticamente, e o cliente recebe "
+                                + "as chaves por e-mail.\n\nImportar chaves: " + event.link() + "\n");
+            }
             default -> null;
         };
     }

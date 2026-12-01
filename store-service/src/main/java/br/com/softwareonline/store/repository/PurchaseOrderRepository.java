@@ -29,6 +29,14 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, UU
             """)
     Optional<PurchaseOrder> findWithItemsById(@Param("id") UUID id);
 
+    /** Pedidos pagos esperando chave, na ordem do pagamento (atendidos nessa ordem). */
+    @Query("""
+            select o.id from PurchaseOrder o
+            where o.status = br.com.softwareonline.store.domain.OrderStatus.AWAITING_STOCK
+            order by o.paidAt, o.id
+            """)
+    java.util.List<UUID> findIdsAwaitingStock(org.springframework.data.domain.Pageable page);
+
     // Dois eventos do mesmo pedido chegando juntos são processados um por vez
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PurchaseOrder o where o.id = :id")

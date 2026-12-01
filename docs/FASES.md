@@ -3,33 +3,34 @@
 Atualize este arquivo no fim de cada fase: status, o que entrou (arquivos, migrations) e pendências.
 Status possíveis: **planejada**, **entregue** (código gerado, ainda não aplicado ou testado), **aplicada** (no repositório, build e testes ok).
 
-Última verificação: **2026-11-24**, no zip `softwareonline-latest` enviado nessa data.
+Última verificação: **2026-11-27**, no zip `softwareonline-latest` enviado nessa data (Fases 0–3 aplicadas).
 
-| Fase | Escopo                                            | Status                                                         |
-| ---- | ------------------------------------------------- | -------------------------------------------------------------- |
-| 0    | Loja (guest checkout), pagamento, e-mails, chaves | **aplicada**                                                   |
-| 1    | store-service: usuários, auth, tokens             | **entregue** — aplicar, rodar os testes e os testes manuais     |
-| 2    | web: área `/admin`, BFF, `proxy.ts`, cookies      | **aplicada**; os 7 ajustes pendentes foram **entregues** com a Fase 1 |
-| 3    | Produtos e vendas no painel                       | **aplicada** (migrations incorporadas em V1/V3, ver abaixo)    |
-| 4    | Chaves de licença no painel                       | **planejada**                                                  |
+| Fase | Escopo                                                    | Status                                                                  |
+| ---- | --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 0    | Loja (guest checkout), pagamento, e-mails, chaves         | **aplicada**                                                            |
+| 1    | store-service: usuários, auth, tokens                     | **entregue** — aplicar, rodar os testes e os testes manuais             |
+| 2    | web: área `/admin`, BFF, `proxy.ts`, cookies              | **aplicada**; os 7 ajustes pendentes foram **entregues** com a Fase 1   |
+| 3    | Produtos e vendas no painel                               | **aplicada** (migrations incorporadas em V1/V3, ver abaixo)             |
+| 4    | Chaves de licença: cifra, painel, entrega, AWAITING_STOCK | **entregue** (2026-11-27) — aplicar, gerar os segredos, rodar os testes |
 
 ---
 
 ## Migrations do store-service
 
-| Versão | Conteúdo                                                                       | Fase  | Status                  |
-| ------ | ------------------------------------------------------------------------------ | ----- | ----------------------- |
-| V1     | `products` + `deleted_at`, slug único parcial, índice por nome (Fase 3)        | 0 + 3 | aplicada (editada)      |
-| V2     | `carts`, `cart_items`                                                          | 0     | aplicada                |
-| V3     | `orders`, `order_items` (snapshot) + índices do painel de vendas (Fase 3)      | 0 + 3 | aplicada (editada)      |
-| V4     | `license_keys`                                                                 | 0     | aplicada                |
-| V5     | `users`                                                                        | 1     | entregue                |
-| V6     | `refresh_tokens`                                                               | 1     | entregue                |
-| V7     | `one_time_tokens`                                                              | 1     | entregue                |
-| V8     | `shedlock`                                                                     | 1     | entregue                |
-| V9     | role `SUPER_ADMIN` + no máximo um super usuário                                | 1     | entregue                |
+| Versão | Conteúdo                                                                          | Fase  | Status             |
+| ------ | --------------------------------------------------------------------------------- | ----- | ------------------ |
+| V1     | `products` + `deleted_at`, slug único parcial, índice por nome (Fase 3)           | 0 + 3 | aplicada (editada) |
+| V2     | `carts`, `cart_items`                                                             | 0     | aplicada           |
+| V3     | `orders`, `order_items` (snapshot) + índices do painel de vendas (Fase 3)         | 0 + 3 | aplicada (editada) |
+| V4     | `license_keys`                                                                    | 0     | aplicada           |
+| V5     | `users`                                                                           | 1     | entregue           |
+| V6     | `refresh_tokens`                                                                  | 1     | entregue           |
+| V7     | `one_time_tokens`                                                                 | 1     | entregue           |
+| V8     | `shedlock`                                                                        | 1     | entregue           |
+| V9     | role `SUPER_ADMIN` + no máximo um super usuário                                   | 1     | entregue           |
+| V10    | `license_keys` recriada cifrada (fingerprint, unidade, status) + `AWAITING_STOCK` | 4     | entregue           |
 
-**Decisão de 2026-11-24:** o soft delete e os índices da Fase 3 foram incorporados na V1 e na V3 em vez de virarem migrations novas. Isso só é permitido porque ainda não existe banco de produção (SPEC §2). Todo banco de desenvolvimento precisa ser recriado (`docker compose down -v`). A partir da primeira implantação em produção, nenhuma migration aplicada pode ser editada. A próxima migration é a **V10**.
+**Decisão de 2026-11-24:** o soft delete e os índices da Fase 3 foram incorporados na V1 e na V3 em vez de virarem migrations novas. Isso só é permitido porque ainda não existe banco de produção (SPEC §2). Todo banco de desenvolvimento precisa ser recriado (`docker compose down -v`). A partir da primeira implantação em produção, nenhuma migration aplicada pode ser editada. A próxima migration é a **V11**.
 
 ---
 
@@ -94,8 +95,37 @@ Entrou:
 
 **Aplicada** (código no repositório e `AdminProductServiceTest` corrigido: `delete(any())` era ambíguo). Migrations incorporadas em V1/V3 (ver acima).
 
-## Fase 4 — chaves de licença no painel
+## Fase 4 — chaves de licença
 
-**Planejada.** Escopo a definir. Pontos de encaixe: detalhe da venda (`AdminOrderDetailResponse`), card "Chaves de licença" do painel, `LicenseService`. Hoje o cadastro de chaves em produção é por SQL (README raiz).
+**Entregue** em 2026-11-27, conforme SPEC §8.4. Não compilada nem testada no ambiente de geração (sem Maven Central); `.tsx` sem checagem de tipos.
+
+Decisões (declaradas, sem perguntar):
+
+- **V10 apaga e recria `license_keys`** (a antiga era texto puro; não há produção). Chaves de dev precisam ser reimportadas pelo painel.
+- **Uma chave por unidade:** único em `(order_item_id, unit_index)` em vez de `order_item_id` sozinho.
+- **Chaves cifradas no evento `order.events` v2** (antes iam por `GET /internal/orders/{id}/licenses`, que **nunca existiu** no store: a entrega estava quebrada). Regra do SPEC §1 mudou de "nunca no RabbitMQ" para "nunca em texto puro".
+- **RESERVED → DELIVERED** pelo callback `POST /internal/orders/{id}/licenses/delivered` depois do e-mail.
+- **AWAITING_STOCK** atendido depois de cada importação e por job de 5 min; alerta `STOCK_ALERT` via `auth.emails`.
+- Rotas em `/api/admin/license-keys` (convenção do projeto), telas em `/admin/chaves`.
+
+Entrou:
+
+- **store-service:** V10; `LicenseKey` (Persistable, id antes de cifrar), `LicenseKeyStatus`; `LicenseKeyCipher`, `LicenseKeyFingerprinter`, `LicenseKeyProperties`/`LicenseKeyConfiguration` (falha no start sem os segredos); `LicenseAllocator`, `LicenseStock`, `LicenseKeyImportService`, `AdminLicenseKeyService`, `AwaitingStockFulfiller`, `AwaitingStockService` (ShedLock), `StockAlertNotifier`; `AdminLicenseKeyController` (Swagger); callback em `InternalOrderController`; `OrderService`, `CartService`, `ProductController`, `ProductResponse.available`, `CartResponse` com estoque; `OrderStatusChangedEvent` v2; `AuthEmailEvent.details`; exceções `OutOfStock`, `LicenseKeyNotFound`, `LicenseKeyNotRevocable`, `LicenseImportConflict`, `LicenseImportTooLarge`. Removidos: `LicenseService`, `OrderLicensesResponse`, `OrderNotPaidException`.
+- **Testes do store:** `LicenseKeyCryptoTest`, `LicenseKeyImportDataJpaTest`, `LicenseAllocationDataJpaTest` (unidade, idempotência, falta de estoque → atendimento, revogação, entrega, mascaramento), `LicenseConcurrencyDataJpaTest` (transações reais em paralelo, `SKIP LOCKED`); ajustes em `AdminQueriesDataJpaTest`, `DeletedProductInCartTest`, `StoreServiceApplicationTests`.
+- **notification-service:** `LicenseKeyDecryptor`, `LicenseConfiguration`, `DeliveredLicense`, evento v2, `StoreClient.markDelivered`, e-mail `STOCK_ALERT`, `Email.secret` (corpo com chaves nunca logado); removido `dto/OrderLicenses`. Testes `LicenseKeyDecryptorTest`, `NotificationServiceTest`; ajustes em `AuthEmailTemplatesTest` e no teste de contexto.
+- **web:** `/admin/chaves` (estoque por produto, importação colando ou CSV, resultado "X importadas, Y duplicadas, Z inválidas", lista mascarada paginada com filtro, revogar), BFF `app/api/admin/license-keys/**`, item "Chaves" no menu, "Indisponível" no catálogo, `AWAITING_STOCK` na página do pedido e nas vendas.
+- **Raiz:** `.env.example`, `docker-compose.yaml` e README (geração com `openssl rand -base64 32`).
+
+**Correção (2026-11-30):** `./mvnw test` acusou 4 falhas.
+
+- **Bug real:** com só `SKIP LOCKED`, um pedido pulava as chaves que outro pedido estava segurando e ia para `AWAITING_STOCK` mesmo havendo estoque. Agora o `LicenseAllocator` trava antes as linhas dos produtos (`ProductRepository.lockForAllocation`), o que serializa a alocação por produto.
+- **Testes:** `LicenseConcurrencyDataJpaTest` grava de verdade e a limpeza falhava, deixando chaves que quebravam `LicenseKeyImportDataJpaTest`. A limpeza agora é por SQL nativo, as asserções olham só as chaves do produto do teste, e o H2 dos testes tem `LOCK_TIMEOUT=10000`.
+
+**Pendências:**
+
+1. Gerar `LICENSE_KEY_ENCRYPTION_KEY` e `LICENSE_KEY_FINGERPRINT_SECRET` no `.env` (o mesmo `LICENSE_KEY_ENCRYPTION_KEY` no store e no notification).
+2. `./mvnw test` no store e no notification; `npm run build` e `npm run lint` no web.
+3. Flyway aplica a V10 sozinho (não precisa `down -v`); reimportar as chaves de dev em `/admin/chaves`.
+4. Testes manuais: importar (com duplicadas e inválidas), comprar 2 unidades, conferir o e-mail e o status `DELIVERED`; comprar sem estoque → `AWAITING_STOCK` + alerta → importar → e-mail com as chaves; revogar.
 
 Também fora do escopo atual e candidatos a fases futuras: tela de convite de admin no web (o endpoint existe), desativar usuário, rate limit em Redis.

@@ -11,15 +11,18 @@ public record ProductResponse(
         String name,
         String description,
         BigDecimal price,
-        String imageUrl
+        String imageUrl,
+        // false = sem chave de licença em estoque: o catálogo mostra "indisponível" (SPEC §8.4)
+        boolean available
 ) {
-    public static ProductResponse from(Product product) {
+    public static ProductResponse from(Product product, boolean inStock) {
         return new ProductResponse(
                 product.getId(),
                 product.getSlug(),
                 product.getName(),
                 product.getDescription(),
                 product.getPrice(),
-                product.getImageUrl());
+                product.getImageUrl(),
+                inStock);
     }
 }
