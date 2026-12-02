@@ -4,8 +4,21 @@ import Link from "next/link";
 export const metadata: Metadata = { title: "Painel | Admin Software Online" };
 
 const SECTIONS = [
-  { href: "/admin/produtos", title: "Produtos", text: "Cadastre, edite e exclua produtos do catálogo." },
-  { href: "/admin/vendas", title: "Vendas", text: "Consulte pedidos por status e período." },
+  {
+    href: "/admin/produtos",
+    title: "Produtos",
+    text: "Cadastre, edite e exclua produtos do catálogo.",
+  },
+  {
+    href: "/admin/vendas",
+    title: "Vendas",
+    text: "Consulte pedidos por status e período.",
+  },
+  {
+    href: "/admin/chaves",
+    title: "Chaves",
+    text: "Gerencia as chaves de licença.",
+  },
 ];
 
 export default function Page() {
@@ -23,10 +36,6 @@ export default function Page() {
             <p className="mt-1 text-sm text-muted">{section.text}</p>
           </Link>
         ))}
-        <section className="rounded-xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Chaves de licença</h2>
-          <p className="mt-1 text-sm text-muted">Em breve.</p>
-        </section>
       </div>
     </div>
   );
